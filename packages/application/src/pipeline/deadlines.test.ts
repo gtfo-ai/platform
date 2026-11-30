@@ -2742,7 +2742,13 @@ describe('personal notifications to the task’s owner (S-31.5)', () => {
       status: 'skipped',
       reason: 'no_longer_waiting',
     });
-    expect(harness.personal.channels.delivered).toHaveLength(0);
+    // The answered question is never sent. (The task goes on after the answer; a later wait of the
+    // owner's — Ready for merge, where a person merges — is its own row and may be.)
+    expect(
+      harness.personal.channels.delivered.filter((message) =>
+        message.subject.endsWith('has a question for you'),
+      ),
+    ).toHaveLength(0);
   });
 
   it('skips a row whose task changed owner, and one whose owner’s address is unverified', async () => {
