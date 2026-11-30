@@ -93,8 +93,10 @@ describe('the integrations list’s groups (S-25.3)', () => {
       'Errors',
       'Logs',
     ]);
+    // Every type but `notification`: a personal notification channel is never on the
+    // integrations screen (TD-039 decision 1), it has its own Settings section.
     expect(INTEGRATION_ROLE_GROUPS.map((group) => group.type).sort()).toEqual(
-      [...integrationTypeSchema.options].sort(),
+      integrationTypeSchema.options.filter((type) => type !== 'notification').sort(),
     );
   });
 });
