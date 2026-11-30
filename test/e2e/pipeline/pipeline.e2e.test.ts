@@ -342,7 +342,7 @@ describe('when the merge request’s pipeline is red', () => {
    * instead of spending the rest of `ci_fix`. The three-in-a-row streak is the unit tier's case,
    * because it needs a head that moves.
    */
-  it('sends the task back to implementation once and parks it when the head did not change, never reaching code review', async () => {
+  it('sends the task back to implementation and parks it, never reaching code review', async () => {
     // The gate that matters most, on the real path: `ci_gate` is a builtin, so the stage job polls
     // the provider whatever the template's `on` says. A failure branch that fell open here would
     // advance a task to code review on red CI — which is why this drives the fake provider's
