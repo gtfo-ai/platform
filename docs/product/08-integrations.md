@@ -49,10 +49,12 @@ Every provider declares: `type`, `config_schema` (with secret fields marked), `c
 The project channel above tells a team. A **personal notification** tells one person about **their own work**.
 - **Channels:** email (SMTP), a Telegram bot, Slack direct messages. An admin configures each one once under *Settings → Notification channels*, following that channel's setup guide, and checks it with *Send test*. A credential (SMTP password, bot token) is pasted once and is never shown again: the screen says *set* and when. To change it, paste a new one.
 - **Who:** the task's owner. A task with no owner tells nobody personally, and nobody is told about what they did themselves.
-- **What:** per person, per kind of message, per channel, under *Settings → Notifications*. **On** by default: *needs you* (escalation), *question*, *approval waiting*, *reminder*. **Off** by default: returned, completed, cancelled. Budget and maintenance messages stay in the project channel.
+- **What:** only what waits for the owner. That is *needs you* (escalation), *question*, *approval waiting*, *reminder*, *QA waiting* and *ready for you to merge*, the last only where a person merges. All are on by default and can be turned off per channel under *Settings → Notifications*. Started, returned, completed, cancelled, budget and maintenance messages are never personal; they stay in the project channel.
+- **Quiet hours:** each person may set a daily window in their own time zone (the organisation's by default). Messages that fall inside it are held and sent when it ends. A message about something already resolved by then is not sent.
 - **Addresses:** email goes to the account's address once the person has verified it. Slack goes to the person's linked Slack account. Telegram goes to the chat the person connected by opening the platform's one-time *Connect Telegram* link. Each person has their own *Send test*.
 - **Text:** plain text, short, with a link to the task page. Ticket text is quoted, never formatted (BD-022).
-- **Not built:** per-person quiet hours, and telling maintainers about approvals on tasks they do not own (Q137).
+- **Recipients:** the task owner only (Q137).
+- **Future scope:** weekly digests.
 
 ### Sentry (Observability — errors)
 - Internal Integration token for the platform (`event:read`, `project:read`, `org:read`, `event:write` for resolve/comment); webhooks optional (issue created → create ticket → pipeline) as a later feature.
