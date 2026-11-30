@@ -109,6 +109,7 @@ import {
 import { asLoggerPort, createLogger, type PinoLogger } from './logging.js';
 import { createManualJobsSeenReader } from './manual-jobs-seen.js';
 import { createMetrics, type Metrics } from './metrics.js';
+import { createPlatformEmail } from './notification-email.js';
 import {
   composeOnboardingRecording,
   createOnboardingCommands,
@@ -1147,10 +1148,32 @@ export const startRuntime = async (options: StartRuntimeOptions = {}): Promise<S
       },
       logger: loggerPort,
     });
+    // S-31.2 (TD-039 decisions 4 and 8): the notification registrations this process can build,
+    // through its one executor — the administrator's *Send test* and the *Verify your email* link.
+    const notificationChannelTesting =
+      stack === null
+        ? null
+        : {
+            registrations: stack.registry.list('notification') as never,
+            executor: stack.executor,
+            platformRedactor: stack.platformRedactor,
+          };
+    const platformEmail =
+      notificationChannelTesting === null
+        ? null
+        : createPlatformEmail({
+            database: database.db,
+            secretKey: config.secretKey,
+            baseUrl: config.baseUrl,
+            testing: notificationChannelTesting,
+          });
     const auth = createAuth({
       pool: database.pool,
       config,
       onSessionCreated: setupState.signedIn,
+      ...(platformEmail === null
+        ? {}
+        : { sendVerificationEmail: async (input) => platformEmail.sendVerification(input) }),
       // WP-280, TD-031 §7: a banned or disabled user's workers' live runs lose their lease, so the
       // lease sweep ends them; their credentials already stop authenticating at the next call.
       onUserDeactivated: async (userId) => {
@@ -1405,15 +1428,9 @@ export const startRuntime = async (options: StartRuntimeOptions = {}): Promise<S
       knowledge: knowledgeCommands,
       onboarding: onboardingCommands,
       // S-31.1: *Send test* through the process's one executor, over the notification
-      // registrations its registry holds (none ship before S-31.2).
-      notificationChannelTesting:
-        stack === null
-          ? null
-          : {
-              registrations: stack.registry.list('notification') as never,
-              executor: stack.executor,
-              platformRedactor: stack.platformRedactor,
-            },
+      // registrations its registry holds (`smtp` since S-31.2).
+      notificationChannelTesting,
+      platformEmail,
       shadow: shadowCommands,
       taskStart,
       projectConfig,

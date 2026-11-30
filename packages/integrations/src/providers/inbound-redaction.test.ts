@@ -69,6 +69,7 @@ import { lokiProviderRegistration } from './loki/index.js';
 import { sentryProviderRegistration } from './sentry/index.js';
 import { slackProviderRegistration } from './slack/index.js';
 import { signSlackRequest } from './slack/signature.js';
+import { smtpProviderRegistration } from './smtp/index.js';
 
 const NOW = '2026-06-01T10:30:00.000Z' as IsoDateTime;
 const clock = fixedClock(NOW);
@@ -94,6 +95,7 @@ const JIRA_WEBHOOK_SECRET = 'FAKE-PLANTED-jira-webhook-secret-0123456789';
 const LOKI_TOKEN = 'FAKE-PLANTED-loki-bearer-token-0123456789';
 const SENTRY_TOKEN = 'FAKE-PLANTED-sentry-auth-token-0123456789';
 const SLACK_SIGNING_SECRET = 'FAKE-PLANTED-slack-signing-secret-0123456789';
+const SMTP_PASSWORD = 'FAKE-PLANTED-smtp-password-0123456789';
 
 const jiraRegistration = createJiraCloudRegistration({
   clock,
@@ -288,6 +290,26 @@ const CASES: Readonly<Record<string, InboundCase>> = {
     // its way to `inbox.error`, and therefore the one worth driving here.
     events: 0,
     ignored: true,
+  },
+  // S-31.2: a notification channel has no inbound half (TD-039 decision 7).
+  smtp: {
+    planted: SMTP_PASSWORD,
+    secrets: { password: SMTP_PASSWORD },
+    port: (redactor) =>
+      smtpProviderRegistration.create({
+        integrationId: INTEGRATION,
+        config: {
+          host: 'smtp.example.test',
+          port: 587,
+          tls: 'starttls',
+          username: 'agentic@example.test',
+          from_address: 'agentic@example.test',
+          password: SMTP_PASSWORD,
+        },
+        secrets: { password: SMTP_PASSWORD },
+        redactor,
+      }),
+    delivery: null,
   },
 };
 

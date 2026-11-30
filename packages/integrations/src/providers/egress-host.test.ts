@@ -61,6 +61,7 @@ import { createJiraCloudRegistration } from './jira-cloud/registration.js';
 import { lokiProviderRegistration } from './loki/index.js';
 import { sentryProviderRegistration } from './sentry/index.js';
 import { slackProviderRegistration } from './slack/index.js';
+import { smtpProviderRegistration } from './smtp/index.js';
 
 const INTEGRATION_ID = '00000000-0000-4000-8000-0000000000e1';
 const clock = fixedClock('2026-06-01T10:30:00.000Z');
@@ -148,6 +149,26 @@ const CASES: Readonly<Record<string, EgressHostCase>> = {
           app_token: 'xapp-FAKE-app-token-0123456789',
           signing_secret: 'FAKE-slack-signing-secret-0123456789',
         },
+        redactor: noSecretsRedactor(),
+      }),
+  },
+  // S-31.2: SMTP's host is a bare name, not a URL — the ref must still carry it, or the executor
+  // would let a channel dial any mail server (TD-039 decision 3).
+  smtp: {
+    configuredHost: 'smtp.example.test',
+    otherHost: 'smtp.other.test',
+    port: (host) =>
+      smtpProviderRegistration.create({
+        integrationId: INTEGRATION_ID,
+        config: {
+          host,
+          port: 587,
+          tls: 'starttls',
+          username: 'agentic@example.test',
+          from_address: 'agentic@example.test',
+          password: 'FAKE-smtp-password-0123456789',
+        },
+        secrets: { password: 'FAKE-smtp-password-0123456789' },
         redactor: noSecretsRedactor(),
       }),
   },

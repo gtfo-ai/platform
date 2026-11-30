@@ -7,7 +7,7 @@
 # Third-party notices
 
 The platform itself is [Apache-2.0](LICENSE). This file accounts for everything else it ships:
-the **379 npm packages** its images and its browser bundle carry (plus 48
+the **380 npm packages** its images and its browser bundle carry (plus 48
 per-platform builds of those packages), and the **pinned binaries and container images** the
 Dockerfiles and `compose.yml` name. Bundled CLIs are *executed*, never linked.
 
@@ -42,6 +42,7 @@ sources disagree, so it cannot go stale quietly.
 | BlueOak-1.0.0 | 2 |
 | Unlicense | 2 |
 | (MIT OR CC0-1.0) | 1 |
+| MIT-0 | 1 |
 | MPL-2.0 | 1 |
 | OFL-1.1 | 1 |
 | [unverified] proprietary — © Anthropic PBC, all rights reserved | 1 |
@@ -95,7 +96,7 @@ complete: `APP_VERSION` (build metadata stamped into the image label; empty by d
 
 ## npm packages
 
-379 packages, with the licence each one declares in its own `package.json`. Packages
+380 packages, with the licence each one declares in its own `package.json`. Packages
 that are built per platform are in the section after this one.
 
 | Package | Version | Licence |
@@ -359,6 +360,7 @@ that are built per platform are in the section after this one.
 | `nanoid` | 3.3.18 | MIT |
 | `nanostores` | 1.5.3 | MIT |
 | `negotiator` | 1.1.0 | MIT |
+| `nodemailer` | 10.6.1 | MIT-0 |
 | `non-error` | 0.1.0 | MIT |
 | `object-assign` | 4.1.1 | MIT |
 | `object-inspect` | 1.13.4 | MIT |

@@ -56,6 +56,7 @@ import {
 import { lokiProviderRegistration } from './providers/loki/index.js';
 import { sentryProviderRegistration } from './providers/sentry/index.js';
 import { slackProviderRegistration } from './providers/slack/index.js';
+import { smtpProviderRegistration } from './providers/smtp/index.js';
 import {
   type StaticRunCredentialSupport,
   staticRunCredentialConfigIssues,
@@ -363,6 +364,8 @@ export const SHIPPED_PROVIDERS: readonly ProviderCatalogueEntry[] = [
     { field: 'channel', label: 'Channel' },
     { field: 'digest_channel', label: 'Digest channel' },
   ]),
+  // S-31.2: a personal notification channel — no project uses it, so it names no use.
+  entryOf(smtpProviderRegistration, false, []),
 ].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 
 /**
@@ -377,10 +380,19 @@ export const catalogueEntryOf = (
 /**
  * The shipped **notification** providers (TD-039 decision 1): served by
  * `/api/org/notification-channels` alone, never by `GET /api/integrations/providers` or the
- * integration create. Empty until S-31.2 ships `smtp`.
+ * integration create. `smtp` since S-31.2.
  */
 export const shippedNotificationProviders = (): readonly ProviderCatalogueEntry[] =>
   SHIPPED_PROVIDERS.filter((entry) => entry.type === 'notification');
+
+/**
+ * The shipped providers an **integration** can be made of — every entry but the notification
+ * channels, which no integration screen, binding or project ever names (TD-039 decision 1). What
+ * `GET /api/integrations/providers` publishes, and what a test of the integration screens or the
+ * integration create iterates.
+ */
+export const shippedIntegrationProviders = (): readonly ProviderCatalogueEntry[] =>
+  SHIPPED_PROVIDERS.filter((entry) => entry.type !== 'notification');
 
 /** The shipped provider with this id, or `undefined` for one this build does not ship. */
 export const findShippedProvider = (id: string): ProviderCatalogueEntry | undefined =>

@@ -19,7 +19,8 @@
  *  - **Operations**, the administrator's only — *Stuck events* (`features/dead-letters.tsx`, WP-95:
  *    the events the dispatcher gave up on, and the re-queue), *Failed background jobs*
  *    (`features/failed-jobs.tsx`, WP-108) and *Instance* (the version and build);
- *  - **Personal** — *Session* (who is signed in, with which role), *Keyboard shortcuts* (whether
+ *  - **Personal** — *Session* (who is signed in, with which role, and *Verify your email* — S-31.2,
+ *    `features/verify-email.tsx`: personal email goes only to a verified address), *Keyboard shortcuts* (whether
  *    single-key shortcuts are on — this browser's own choice, `app/shortcuts.ts`) and *Your
  *    accounts* (the person's own Jira and GitLab accounts, linked by a provider-proven code —
  *    `features/your-accounts.tsx`, S-26.8a, a lazy chunk of its own) and *Password* (the person's
@@ -75,6 +76,7 @@ import {
 } from './org-settings.js';
 import { SettingsFrame, SettingsSectionHeader } from './settings-frame.js';
 import { type OrgSettingsSectionId, orgSettingsGroupsFor } from './settings-sections.js';
+import { VerifyEmail } from './verify-email.js';
 
 /**
  * *Your accounts* (S-26.8a) is its own chunk: the link flow is read by a person once or twice, and
@@ -128,7 +130,10 @@ const Session = (): ReactElement => {
   const user = session.data?.user;
   return (
     <>
-      <SettingsSectionHeader title="Session" description="Who is signed in, and with which role." />
+      <SettingsSectionHeader
+        title="Session"
+        description="Who is signed in, with which role, and whether their email address is verified."
+      />
       {user === undefined ? (
         <p className="text-sm text-fg-muted">Not signed in.</p>
       ) : (
@@ -145,6 +150,8 @@ const Session = (): ReactElement => {
           </div>
         </Card>
       )}
+      {/* S-31.2: personal email goes only to a verified address (TD-039 decision 4). */}
+      <VerifyEmail />
     </>
   );
 };

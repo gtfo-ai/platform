@@ -23,6 +23,10 @@
  * `redirect-refusal.test.ts` reads them: a sixth provider fails the equality below the moment its
  * directory exists, and its sources are scanned without anyone listing them.
  *
+ * **One declared exemption** (TD-039 decision 7, S-31.2): `smtp` reads no HTTP body, so it has no
+ * ceiling case; `not-http.ts` declares it with the reason. Its sources are still scanned below — a
+ * body reader of its own would still fail the build.
+ *
  * ## The two bounded readers outside it
  *
  * `packages/infrastructure/src/dependencies/registry-metadata.ts` keeps its own streaming reader
@@ -54,6 +58,7 @@ import { createGitLabHttp, JOB_LOG_TAIL_BYTES, MAX_JOB_LOG_TAIL_BYTES } from './
 import { createGitLabProvider } from './gitlab/provider.js';
 import { createJiraClient } from './jira-cloud/client.js';
 import { createLokiHttp } from './loki/http.js';
+import { NOT_HTTP_PROVIDERS } from './not-http.js';
 import { createSentryHttp } from './sentry/http.js';
 import { createSlackHttp } from './slack/http.js';
 
@@ -205,7 +210,19 @@ const LARGE_BODY_TIMEOUT_MS = 60_000;
 
 describe('provider HTTP clients bound a response body in bytes (backlog 548)', () => {
   it('has a case for every provider directory, and no case for one that is gone', () => {
-    expect(Object.keys(CASES).sort()).toEqual(PROVIDER_DIRECTORIES);
+    // The one declared exemption (TD-039 decision 7): `smtp` reads no HTTP response body; its
+    // message-size bound and socket timeouts are asserted by the SMTP contract test instead.
+    expect(Object.keys(CASES).sort()).toEqual(
+      PROVIDER_DIRECTORIES.filter((provider) => !NOT_HTTP_PROVIDERS.has(provider)),
+    );
+  });
+
+  it('exempts only a directory that has no case, and names smtp alone', () => {
+    expect([...NOT_HTTP_PROVIDERS.keys()]).toEqual(['smtp']);
+    for (const provider of NOT_HTTP_PROVIDERS.keys()) {
+      expect(PROVIDER_DIRECTORIES).toContain(provider);
+      expect(Object.keys(CASES)).not.toContain(provider);
+    }
   });
 
   it.each(Object.keys(CASES).sort())(

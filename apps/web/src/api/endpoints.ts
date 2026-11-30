@@ -54,6 +54,7 @@ import {
   decideBreakdownResponseSchema,
   decideKbProposalRequestSchema,
   effectiveConfigResponseSchema,
+  emailVerificationRequestedSchema,
   exportProjectConfigRequestSchema,
   exportProjectConfigResponseSchema,
   failedJobsResponseSchema,
@@ -228,6 +229,13 @@ export interface Endpoints {
   readonly testNotificationChannel: (
     channelId: string,
   ) => Promise<z.output<typeof testNotificationChannelResponseSchema>>;
+  /**
+   * `POST /api/me/email-verification` — send the signed-in person the link that verifies their own
+   * address (S-31.2). The link travels by email only; the answer names the address and its lifetime.
+   */
+  readonly requestEmailVerification: () => Promise<
+    z.output<typeof emailVerificationRequestedSchema>
+  >;
   /** `GET /api/org/notification-channels/setup-guides/:provider` — the provider's guide. */
   readonly notificationSetupGuide: (
     provider: string,
@@ -901,6 +909,11 @@ export const createEndpoints = (client: ApiClient): Endpoints => {
     testNotificationChannel: (channelId) =>
       client.command(`/api/org/notification-channels/${seg(channelId)}/test`, {
         schema: testNotificationChannelResponseSchema,
+      }),
+    requestEmailVerification: () =>
+      client.command('/api/me/email-verification', {
+        schema: emailVerificationRequestedSchema,
+        body: {},
       }),
     notificationSetupGuide: (provider) =>
       client.get(`/api/org/notification-channels/setup-guides/${seg(provider)}`, {

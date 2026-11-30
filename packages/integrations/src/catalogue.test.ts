@@ -30,6 +30,8 @@ import {
   type ProviderCatalogueEntry,
   readSetupGuide,
   SHIPPED_PROVIDERS,
+  shippedIntegrationProviders,
+  shippedNotificationProviders,
   toIntegrationProvider,
   usesOf,
 } from './catalogue.js';
@@ -38,6 +40,7 @@ import { createJiraCloudRegistration } from './providers/jira-cloud/registration
 import { lokiProviderRegistration } from './providers/loki/index.js';
 import { sentryProviderRegistration } from './providers/sentry/index.js';
 import { slackProviderRegistration } from './providers/slack/index.js';
+import { smtpProviderRegistration } from './providers/smtp/index.js';
 import type { AnyProviderRegistration } from './registry.js';
 
 const INTEGRATION_ID = '0199aa11-2b3c-7d4e-8f90-000000000001' as Id;
@@ -87,6 +90,17 @@ const BUILDABLE: readonly {
       signing_secret: 'FAKE-slack-signing-secret',
     },
   },
+  {
+    registration: smtpProviderRegistration,
+    config: {
+      host: 'smtp.example.test',
+      port: 587,
+      tls: 'starttls',
+      username: 'agentic@example.test',
+      from_address: 'agentic@example.test',
+    },
+    secrets: { password: 'FAKE-smtp-password-DO-NOT-USE' },
+  },
 ];
 
 const providerDirectories = (): string[] =>
@@ -105,6 +119,18 @@ describe('the shipped provider catalogue', () => {
 
     // Provider ids are the directory names — `jira-cloud`, `gitlab`, `slack`, `sentry`, `loki`.
     expect(SHIPPED_PROVIDERS.map((entry) => entry.id)).toEqual(directories);
+  });
+
+  it('splits the shipped providers into integrations and notification channels, nothing lost', () => {
+    expect(shippedNotificationProviders().map((entry) => entry.id)).toContain('smtp');
+    expect(shippedIntegrationProviders().some((entry) => entry.type === 'notification')).toBe(
+      false,
+    );
+    expect(
+      [...shippedIntegrationProviders(), ...shippedNotificationProviders()]
+        .map((entry) => entry.id)
+        .sort(),
+    ).toEqual(SHIPPED_PROVIDERS.map((entry) => entry.id));
   });
 
   it('finds a provider by id and refuses one it does not ship', () => {
@@ -242,6 +268,7 @@ describe('a provider’s configuration fields and its account-config check', () 
     expect(required('loki')).toEqual(['base_url']);
     expect(required('sentry')).toEqual(['organization']);
     expect(required('slack')).toEqual(['channel']);
+    expect(required('smtp')).toEqual(['host', 'port', 'tls', 'username', 'from_address']);
   });
 
   it('never lists a credential field as configuration', () => {
@@ -398,8 +425,12 @@ describe('what a project uses a provider for (S-25.3)', () => {
   const entry = (id: string): ProviderCatalogueEntry =>
     findShippedProvider(id) as ProviderCatalogueEntry;
 
-  it('declares a use for every shipped provider, only over its non-credential fields', () => {
-    for (const provider of SHIPPED_PROVIDERS) {
+  it('declares a use for every shipped integration provider, only over its non-credential fields', () => {
+    // A notification channel belongs to no project, so it names no use (TD-039 decision 1).
+    for (const provider of shippedNotificationProviders()) {
+      expect(provider.usageFields, provider.id).toEqual([]);
+    }
+    for (const provider of shippedIntegrationProviders()) {
       expect(provider.usageFields.length, provider.id).toBeGreaterThan(0);
       const configuration = new Set(provider.configFields.map((field) => field.name));
       for (const usage of provider.usageFields) {

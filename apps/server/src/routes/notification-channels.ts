@@ -6,7 +6,9 @@
  *   POST   /api/org/notification-channels                     create, pasting the credential once
  *   PATCH  /api/org/notification-channels/:channel_id         change; a field left out is kept
  *   DELETE /api/org/notification-channels/:channel_id         retire: credentials destroyed
- *   POST   /api/org/notification-channels/:channel_id/test    the administrator's *Send test*
+ *   POST   /api/org/notification-channels/:channel_id/test    the administrator's *Send test* —
+ *                                                              a real email to their own verified
+ *                                                              address for `smtp` (S-31.2)
  *   GET    /api/org/notification-channels/setup-guides/:provider   the provider's setup guide
  *
  * Every route needs `integration.write` (admin): a channel's credential decides what the
@@ -38,13 +40,14 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
-  bindingSecretRedactor,
-  composeSecretRedactors,
   createIntegrationEgressPolicy,
   type IntegrationActionExecutor,
+  IntegrationError,
   type NotificationChannelPort,
+  type NotificationProbeOutcome,
   probeNotificationChannel,
   type SecretRedactor,
+  sendThroughNotificationChannel,
 } from '@platform/application';
 import {
   apiErrorSchema,
@@ -72,14 +75,14 @@ import * as z from 'zod';
 import { requirePermission } from '../auth/rbac.js';
 import type { VisibleProjectsReader } from '../auth/visibility.js';
 import { HttpError, NotFoundError } from '../errors.js';
+import { buildNotificationChannel } from '../notification-email.js';
 import type { Database } from '../queries/identity-queries.js';
-import { findProjectRole } from '../queries/identity-queries.js';
+import { findEmailState, findProjectRole } from '../queries/identity-queries.js';
 import {
   assertDeclaredSecretFields,
   findNotificationChannelRow,
   listNotificationChannelRows,
   type NotificationChannelRow,
-  openChannelSecrets,
   requestSecretSource,
   secretStatesOf,
   toNotificationChannel,
@@ -201,6 +204,59 @@ export const registerNotificationChannelRoutes = async (
     (await listNotificationChannelRows(options.database)).find(
       (row) => row.provider === provider && row.retiredAt === null,
     );
+
+  /**
+   * *Send test* as a real message to the administrator's own **verified** address (TD-039
+   * decisions 4 and 8): one mutating executor call, so one `integration_actions` row whose payload
+   * names the purpose, never the message. A refusal or an outage is a successful test reporting a
+   * failed channel (`ok: false`, the provider's answer redacted with the channel's credentials); an
+   * administrator with no verified address is told to verify it first — the test has nowhere else
+   * to go, because a channel never emails an address its owner has not proven.
+   */
+  const sendTestToSelf = async (input: {
+    readonly channel: NotificationChannelPort;
+    readonly redactor: SecretRedactor;
+    readonly testing: NotificationChannelTesting;
+    readonly row: NotificationChannelRow;
+    readonly userId: string;
+  }): Promise<NotificationProbeOutcome> => {
+    const address = await findEmailState(options.database, input.userId);
+    if (address === null || !address.emailVerified) {
+      throw new HttpError(
+        409,
+        'notification_test_address_unverified',
+        `the test is sent to your own email address${address === null ? '' : ` (${address.email})`}, and it is not verified yet, so the platform will not send to it. Verify it under Settings → Session → Verify your email, then send the test again`,
+      );
+    }
+    const redact = (text: string): string => input.redactor.redactText(text).value;
+    try {
+      await sendThroughNotificationChannel({
+        executor: input.testing.executor,
+        channel: input.channel,
+        redactor: input.redactor,
+        message: {
+          recipient: address.email,
+          subject: 'Test message from Agentic',
+          text: [
+            `This is a test of the ${input.row.provider} notification channel, sent at ${now()}.`,
+            'If you can read it, the channel works: Agentic will email a person here when their own task needs them.',
+          ].join('\n'),
+        },
+        payload: { provider: input.row.provider, purpose: 'channel_test' },
+        mode: 'normal',
+      });
+      return { ok: true, checkedAt: now(), detail: `sent a test message to ${address.email}` };
+    } catch (error) {
+      if (error instanceof IntegrationError) {
+        return {
+          ok: false,
+          checkedAt: now(),
+          detail: redact(`${error.code}: ${error.message}`),
+        };
+      }
+      throw error;
+    }
+  };
 
   typed.get(
     '/api/org/notification-channels',
@@ -511,9 +567,9 @@ export const registerNotificationChannelRoutes = async (
     {
       preValidation: guard,
       schema: {
-        summary: 'Send test: ask the channel’s provider whether its credential works',
+        summary: 'Send test: a real message to you, or the provider’s own probe',
         description:
-          'The provider’s own read-only probe, through `IntegrationActionExecutor` (audited, rate-limited, host-checked). `ok: false` is a successful test reporting a failed channel. `detail` is the provider’s answer redacted with the channel’s own credentials — render it as text. The verdict is stored as the channel’s `health`. A retired channel is `409 integration_retired`; a process with no integration stack answers `503 notification_test_unavailable`. Admin only; one `human_actions` row.',
+          'Through `IntegrationActionExecutor` (audited, rate-limited, host-checked). A channel that can reach you (email) **sends you a test message** at your own verified address — `409 notification_test_address_unverified` when your address is not verified, with where to verify it; another channel asks its provider’s read-only probe (TD-039 decision 8). `ok: false` is a successful test reporting a failed channel. `detail` is the provider’s answer redacted with the channel’s own credentials — render it as text. The verdict is stored as the channel’s `health`. A retired channel is `409 integration_retired`; a process with no integration stack answers `503 notification_test_unavailable`. Admin only; one `human_actions` row.',
         tags: ['org'],
         params: channelParamsSchema,
         response: {
@@ -537,48 +593,24 @@ export const registerNotificationChannelRoutes = async (
           'this process composed no integration stack, so it cannot call a channel; ask an instance that serves the API with its workers',
         );
       }
-      const registration = testing.registrations.find((entry) => entry.id === row.provider);
-      if (registration === undefined) {
-        throw new HttpError(
-          409,
-          'provider_not_shipped',
-          `channel ${channelId} names provider "${row.provider}", which this build cannot build`,
-        );
-      }
-      const values = await openChannelSecrets(options.database, secretKey, row);
-      const redactor = composeSecretRedactors(
-        bindingSecretRedactor(
-          Object.entries(values).map(([field, value]) => ({
-            name: `${row.provider}:${channelId}:${field}`,
-            value,
-          })),
-        ),
-        testing.platformRedactor,
-      );
-      const parsed = registration.configSchema.safeParse({ ...row.config, ...values });
-      if (!parsed.success) {
-        // Paths only: the merged document holds the credential.
-        const paths = parsed.error.issues.map((issue) => issue.path.join('.') || '(root)');
-        throw new HttpError(
-          409,
-          'invalid_integration_config',
-          `channel ${channelId}'s stored configuration and credentials do not parse at ${paths.join(', ')}; change it with PATCH /api/org/notification-channels/${channelId}`,
-          paths.map((path) => ({ path, message: 'refused by the provider schema' })),
-        );
-      }
-      const port: NotificationChannelPort = registration.create({
-        integrationId: channelId as never,
-        config: parsed.data,
-        secrets: values,
-        redactor,
+      const { channel, redactor } = await buildNotificationChannel({
+        database: options.database,
+        secretKey,
+        testing,
+        row,
       });
-      const outcome = await probeNotificationChannel({
-        executor: testing.executor,
-        channel: port,
-        redactor,
-        payload: { provider: row.provider },
-        now,
-      });
+      // TD-039 decision 8: an email (or a Slack DM) is sent to the administrator themselves; a
+      // channel with no address to send the administrator to asks its provider's probe.
+      const outcome =
+        channel.capabilities().adminTest === 'send_to_self'
+          ? await sendTestToSelf({ channel, redactor, testing, row, userId })
+          : await probeNotificationChannel({
+              executor: testing.executor,
+              channel,
+              redactor,
+              payload: { provider: row.provider },
+              now,
+            });
       await writeIntegrationHealth(options.database, channelId, outcome);
       await recordHumanAction(options.database, {
         userId,

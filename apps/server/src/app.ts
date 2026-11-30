@@ -99,6 +99,7 @@ import { type PinoLogger, withLogContext } from './logging.js';
 import type { ManualJobsSeenReader } from './manual-jobs-seen.js';
 import type { Metrics } from './metrics.js';
 import { routeLabel } from './metrics.js';
+import type { PlatformEmail } from './notification-email.js';
 import type { OnboardingCommands } from './onboarding.js';
 import type { ProjectConfigCommands } from './project-config.js';
 import { listHistoryBootstraps } from './queries/bootstrap-queries.js';
@@ -197,6 +198,7 @@ import { type FailedJobsReader, registerFailedJobRoutes } from './routes/failed-
 import { type IntegrationRoutesOptions, registerIntegrationRoutes } from './routes/integrations.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerKbRoutes } from './routes/kb.js';
+import { emailVerificationCommands, registerMeEmailRoutes } from './routes/me-email.js';
 import { type IdentityLinkCommands, registerMeIdentityRoutes } from './routes/me-identities.js';
 import {
   type NotificationChannelTesting,
@@ -312,6 +314,11 @@ export interface BuildAppOptions {
    * are served and *Send test* answers `503` by name.
    */
   readonly notificationChannelTesting?: NotificationChannelTesting | null;
+  /**
+   * The platform's own emails over the `smtp` channel (S-31.2): *Verify your email*. Absent or
+   * `null`: `POST /api/me/email-verification` is served and answers `503` by name.
+   */
+  readonly platformEmail?: PlatformEmail | null;
   /**
    * Shadow mode's batch command (WP-34), or `null` for a process that composed no pipeline.
    *
@@ -1194,6 +1201,16 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
       // half is the executor's, and both are needed — this one gives an operator a refusal at the
       // moment they configure the binding, that one covers a row this route never saw.
       integrationHosts: config.integrationHosts,
+    });
+    // S-31.2 (TD-039 decision 4): a person verifies the address personal email goes to — Better
+    // Auth's own link, sent in-process with the caller's session over the email channel.
+    const platformEmail = options.platformEmail ?? null;
+    await registerMeEmailRoutes(app, {
+      database: options.database,
+      commands:
+        platformEmail === null
+          ? null
+          : emailVerificationCommands({ auth: options.auth, email: platformEmail }),
     });
     // S-31.1 (TD-039 decisions 1–2): the personal notification channels' write-only door.
     await registerNotificationChannelRoutes(app, {

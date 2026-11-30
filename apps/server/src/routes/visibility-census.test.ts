@@ -109,6 +109,11 @@ const VISIBILITY_CLASSES: Readonly<Record<string, Classified>> = {
     why: 'names no project (item 5)',
   },
   'GET /api/me/identities': { class: 'unchanged', why: 'names no project (item 5)' },
+  // S-31.2 (TD-039 decision 4): the caller's own address, verified; it names no project.
+  'POST /api/me/email-verification': {
+    class: 'unchanged',
+    why: 'the caller’s own address: names no project (item 5)',
+  },
   'DELETE /api/me/identities/:provider/:external_id': {
     class: 'unchanged',
     why: 'names no project (item 5)',

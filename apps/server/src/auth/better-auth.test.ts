@@ -62,9 +62,13 @@ describe('the first-sign-in hook (WP-291)', () => {
     expect(seen).toEqual(['00000000-0000-4000-8000-000000000291']);
   });
 
-  it('declares no database hook at all without it (the bootstrap instance)', async () => {
+  it('declares only the address-change hook without it (the bootstrap instance, S-31.2)', async () => {
     const options = await build();
-    expect('databaseHooks' in options).toBe(false);
+    expect(options.databaseHooks?.session).toBeUndefined();
+    expect(options.databaseHooks?.user?.update?.after).toBeUndefined();
+    expect(typeof options.databaseHooks?.user?.update?.before).toBe('function');
+    // …and no verification email: nothing composed one.
+    expect('emailVerification' in options).toBe(false);
   });
 
   it('never rejects when onSessionCreated throws, and reports it', async () => {
@@ -132,5 +136,71 @@ describe('the user-deactivation hook (WP-280, TD-031 §7)', () => {
       ),
     ).resolves.toBeUndefined();
     expect(reported).toEqual([['onUserDeactivated failed', 'Error: connection terminated']]);
+  });
+});
+
+/**
+ * S-31.2 (TD-039 decision 4): email goes only to a verified address, so an address that changes
+ * must stop being verified, and the verification link is sent only when a person asks.
+ */
+describe('email verification (S-31.2)', () => {
+  const build = async (
+    sendVerificationEmail?: (input: { email: string; url: string }) => Promise<void>,
+  ) => {
+    const { authOptions } = await import('./better-auth.js');
+    const { loadServerConfig } = await import('../config.js');
+    const config = loadServerConfig({
+      DATABASE_URL: 'postgres://app:app@db:5432/app',
+      APP_SECRET_KEY: 'x'.repeat(40),
+      APP_BASE_URL: 'http://localhost:8080',
+    });
+    return authOptions({
+      pool: {} as never,
+      config,
+      ...(sendVerificationEmail === undefined ? {} : { sendVerificationEmail }),
+    });
+  };
+  type Before = (update: unknown, context: unknown) => Promise<unknown>;
+
+  it('clears email_verified on any update that writes an email, and leaves other updates alone', async () => {
+    const options = await build();
+    const before = options.databaseHooks?.user?.update?.before as Before | undefined;
+    expect(await before?.({ email: 'new@example.test' }, null)).toEqual({
+      data: { emailVerified: false },
+    });
+    // An administrator cannot keep it verified by sending both at once.
+    expect(await before?.({ email: 'new@example.test', emailVerified: true }, null)).toEqual({
+      data: { emailVerified: false },
+    });
+    expect(await before?.({ name: 'Renamed' }, null)).toBeUndefined();
+    expect(await before?.({ emailVerified: true }, null)).toBeUndefined();
+  });
+
+  it('wires the sender as Better Auth’s hook, with every automatic send off', async () => {
+    const sent: { email: string; url: string }[] = [];
+    const options = await build(async (input) => {
+      sent.push(input);
+    });
+    const verification = options.emailVerification;
+    expect(verification?.sendOnSignUp).toBe(false);
+    expect(verification?.sendOnSignIn).toBe(false);
+    expect(verification?.autoSignInAfterVerification).toBe(false);
+    expect(verification?.expiresIn).toBe(3600);
+    // Never required to sign in: an invitee who has not verified still signs in.
+    expect(options.emailAndPassword?.requireEmailVerification).toBeUndefined();
+    await verification?.sendVerificationEmail?.(
+      {
+        user: { email: 'person@example.test' } as never,
+        url: 'http://localhost:8080/api/auth/verify-email?token=FAKE',
+        token: 'FAKE',
+      },
+      undefined,
+    );
+    expect(sent).toEqual([
+      {
+        email: 'person@example.test',
+        url: 'http://localhost:8080/api/auth/verify-email?token=FAKE',
+      },
+    ]);
   });
 });

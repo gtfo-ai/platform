@@ -2179,22 +2179,30 @@ administrator; anybody else who opens one of their addresses lands where *Settin
 
 - **Notification channels** (an administrator's) — the channels that tell a person about their own
   task: email over SMTP, a Telegram bot, Slack direct messages. **One card per kind this version
-  ships** — and none ships yet: the cards arrive with email, Telegram and Slack in the next versions,
-  and until then the section says so. On a card: the channel's settings, each **credential** field
+  ships** — **Email (SMTP)** today; Telegram and Slack arrive in the next versions. On a card: the
+  channel's settings, each **credential** field
   (the SMTP password, the bot token) with whether it is **set** and since when, **Save**, **Send
   test**, **Remove** and **Setup guide**, which opens that kind's guide on the card in one click.
   **A credential is pasted once and never shown again** — the field is always empty, it empties
   itself after you save (whether the save worked or not), and leaving it empty on a saved channel
   keeps the saved value; to change it, paste a new one. Every host a channel names must be on the
   instance's allowed hosts, or the save is refused saying so (the operator guide, *Integrations*).
-  **Send test** asks the provider whether the credential works and shows its answer, with any
-  credential in it blanked out. **Remove** asks first, destroys the credential and keeps the record
+  **Send test** on the email card sends a real test message to **your own** address — verify it
+  first under *Session*, or the test says so and sends nothing — and shows whether the mail server
+  took it, with any credential in its answer blanked out; on another kind it asks the provider
+  whether the credential works. The email card's setup guide covers Gmail (with an app password),
+  Amazon SES, Mailgun and Postmark, and the line the operator adds to the allowed hosts. **Remove** asks first, destroys the credential and keeps the record
   for the audit log; you can then set the same kind of channel up again, with a new credential.
 - **Date & time** — the organisation's **Clock**: *24-hour* (*15:05*), which is what every screen
   shows until somebody changes it, or *12-hour (AM/PM)* (*3:05 PM*). It changes how every date and
   time in the platform reads, for everybody, in each reader's own time zone; an administrator's.
   There is no personal override yet.
-- **Session** — who is signed in, and with which role.
+- **Session** — who is signed in, with which role, and **Your email**: whether your address is
+  **Verified**. The platform emails you only at a verified address, because nobody checked the one
+  you typed when you joined. **Verify your email** sends a link to that address; open it within an
+  hour and the page shows it verified. If no email channel is set up yet, the page says to ask an
+  administrator; you can ask for a new link once a minute and five times a day. An administrator
+  who changes your address makes it unverified again.
 - **Keyboard shortcuts** — **Use single-key shortcuts**, on until you turn it off: whether `g h`,
   `j`, `k`, `/`, `?` and the rest do anything (see *Search and keyboard shortcuts*,
   near the top of this guide). ⌘ K or Ctrl K opens the search either way.

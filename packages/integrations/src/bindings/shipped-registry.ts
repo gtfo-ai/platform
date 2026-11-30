@@ -70,6 +70,7 @@ import {
 import { createLokiRegistration } from '../providers/loki/index.js';
 import { createSentryRegistration } from '../providers/sentry/index.js';
 import { createSlackRegistration, type SocketConnect } from '../providers/slack/index.js';
+import { smtpProviderRegistration } from '../providers/smtp/index.js';
 import { createIntegrationRegistry, type IntegrationRegistry } from '../registry.js';
 
 export interface PipelineProviderRegistryOptions {
@@ -133,4 +134,11 @@ export const createPipelineProviderRegistry = (
     // WP-89: the bug pre-fetch's two providers, each read through `forObservability`.
     createSentryRegistration({ clock: options.clock }),
     createLokiRegistration({ clock: options.clock }),
+    /**
+     * S-31.2: the `smtp` personal notification channel (TD-039). Its consumers are the
+     * administrator's *Send test* and the *Verify your email* link (`runtime.ts` reads
+     * `registry.list('notification')`), and from S-31.5 the `notify_personal` duty. It is never
+     * bound to a project, so no binding loader resolves it.
+     */
+    smtpProviderRegistration,
   ]);

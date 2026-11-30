@@ -25,6 +25,10 @@
  * this file the moment its directory exists, and backlog 129's *"five files or none"* is the
  * equality below rather than a sentence in a ledger.
  *
+ * **One declared exemption** (TD-039 decision 7, S-31.2): `smtp` speaks SMTP, not HTTP, so it has
+ * no redirect to refuse — `not-http.ts` declares it with the reason, and the equality below is taken
+ * over the directories that set does not name.
+ *
  * ## What it cannot prove
  *
  * That a client never builds a second URL some *other* way — a pagination link or a URL read out
@@ -40,6 +44,7 @@ import { createRedirectingFetch, type RedirectingFetch } from '../support/redire
 import { createGitLabHttp } from './gitlab/http.js';
 import { createJiraClient } from './jira-cloud/client.js';
 import { createLokiHttp } from './loki/http.js';
+import { NOT_HTTP_PROVIDERS } from './not-http.js';
 import { createSentryHttp } from './sentry/http.js';
 import { createSlackHttp } from './slack/http.js';
 
@@ -113,7 +118,19 @@ const CASES: Readonly<Record<string, Attempt>> = {
 
 describe('provider HTTP clients refuse a redirect (backlog 129)', () => {
   it('has a case for every provider directory, and no case for one that is gone', () => {
-    expect(Object.keys(CASES).sort()).toEqual(PROVIDER_DIRECTORIES);
+    // The one declared exemption (TD-039 decision 7): a provider that makes no HTTP request has
+    // no redirect to refuse. `not-http.test.ts` holds the set to `smtp` alone, with its reason.
+    expect(Object.keys(CASES).sort()).toEqual(
+      PROVIDER_DIRECTORIES.filter((provider) => !NOT_HTTP_PROVIDERS.has(provider)),
+    );
+  });
+
+  it('exempts only a directory that has no case, and names smtp alone', () => {
+    expect([...NOT_HTTP_PROVIDERS.keys()]).toEqual(['smtp']);
+    for (const provider of NOT_HTTP_PROVIDERS.keys()) {
+      expect(PROVIDER_DIRECTORIES).toContain(provider);
+      expect(Object.keys(CASES)).not.toContain(provider);
+    }
   });
 
   it.each(Object.keys(CASES).sort())(

@@ -839,7 +839,19 @@ envelope, and is never readable again: the screen and `GET /api/org/notification
 declare the SMTP server's host, and `api.telegram.org` or `slack.com` for those channels, or the save
 is refused `403 integration_host_not_permitted`. One channel per kind; removing one destroys its
 credential and keeps its row for the audit; the same kind can then be set up again, as a new channel.
-No channel kind ships in this version yet — they arrive with S-31.2–S-31.4.
+**Email (SMTP)** ships since S-31.2 (Telegram and Slack follow): `host`, `port`, `tls` (`starttls` or
+`implicit` — there is no unencrypted mode, TLS 1.2 or later, the certificate always checked),
+`username`, `from_address`, `from_name` and the password (at least 8 characters). Its setup guide —
+on the card, and in `packages/integrations/src/providers/smtp/setup-guide.md` — covers Gmail with an
+app password, Amazon SES, Mailgun and Postmark. Email reaches a person only at an address they
+**verified** (*Settings → Session → Verify your email*, a link Better Auth signs with
+`APP_SECRET_KEY`, valid one hour, sent over this channel), so set the channel up before anybody
+verifies; the bootstrap administrator's address counts as verified. Each person may ask for a link
+once a minute and five times a day, and the whole organisation thirty times an hour. Better Auth's
+own `POST /api/auth/send-verification-email` is not served. **Send test** on the email card sends a
+real message to the administrator's own verified address. Every send — the test, a verification
+link — is one row of the audit (`integration_actions`, action `send_notification`), which names its
+purpose and never the message.
 
 **Upgrading an instance that already has integrations**: add this variable before you restart, or
 every provider call — including the pipeline's — is refused until you do. The refusal names the host,

@@ -33,6 +33,12 @@ export const sessionUserSchema = z.looseObject({
   email: z.email(),
   name: z.string().nullish(),
   role: userRoleSchema,
+  /**
+   * Whether the person proved their address (S-31.2): personal email goes only to a verified one.
+   * Better Auth reads it from the `users` row on every session read (no cookie cache), so a link
+   * opened in another tab shows here on the next read. Absent reads as not verified.
+   */
+  emailVerified: z.boolean().optional(),
 });
 
 export const sessionResponseSchema = z

@@ -560,6 +560,14 @@ const VALID_CONFIG: Readonly<Record<string, JsonObject>> = {
   loki: { base_url: 'https://loki.example.test' },
   sentry: { organization: 'acme', base_url: 'https://sentry.example.test' },
   slack: { channel: '#agentic', base_url: 'https://slack.example.test' },
+  // S-31.2: a notification channel goes through the same create (TD-039 decision 2).
+  smtp: {
+    host: 'smtp.example.test',
+    port: 587,
+    tls: 'starttls',
+    username: 'agentic@example.test',
+    from_address: 'agentic@example.test',
+  },
 };
 
 describe('createIntegration and the provider’s schema (backlog 328)', () => {

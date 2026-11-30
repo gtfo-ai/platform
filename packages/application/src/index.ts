@@ -112,6 +112,7 @@ export * from './maintenance/scheduler.js';
 export * from './notify/approval-refused.js';
 export * from './notify/approval-settled.js';
 export * from './notify/approval-text.js';
+export * from './notify/channel-send.js';
 export * from './notify/digest.js';
 export * from './notify/handlers.js';
 export * from './notify/maintenance-report.js';

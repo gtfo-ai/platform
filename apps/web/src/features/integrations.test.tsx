@@ -15,7 +15,7 @@ import {
   configIssuesOf,
   findShippedProvider,
   type ProviderCatalogueEntry,
-  SHIPPED_PROVIDERS,
+  shippedIntegrationProviders,
   toIntegrationProvider,
 } from '@platform/integrations';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -63,7 +63,7 @@ const INTEGRATIONS: IntegrationsResponse = { items: [JIRA], can_write: true };
  * through the server's own projection (`toIntegrationProvider`), so the forms are driven with the
  * fields the shipped providers actually declare rather than a copy (WP-100, criterion 2).
  */
-const PROVIDERS = { items: SHIPPED_PROVIDERS.map(toIntegrationProvider) };
+const PROVIDERS = { items: shippedIntegrationProviders().map(toIntegrationProvider) };
 
 /** The setup guide as the server answers it: the guide's text and the URL built from `APP_BASE_URL`. */
 const WEBHOOK_URL = `https://agentic.example.test/webhooks/jira-cloud/${INTEGRATION}`;

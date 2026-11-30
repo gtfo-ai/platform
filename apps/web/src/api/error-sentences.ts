@@ -502,6 +502,16 @@ export const CODE_SENTENCE: Readonly<Record<string, CodeSentence>> = {
   notification_secret_missing:
     'A credential this channel needs was left empty. Paste it, then save again.',
   notification_test_unavailable: NEEDS_WORKERS('test a notification channel'),
+  notification_test_address_unverified:
+    'The test goes to your own email address, and it is not verified yet. Verify it under Settings → Session, then send the test again.',
+  email_already_verified: 'Your email address is already verified. There is nothing to send.',
+  email_channel_not_configured:
+    'No email channel is set up yet, so no link can be sent. Ask an administrator to set up Email under Settings → Notification channels.',
+  email_verification_rate_limited:
+    'A link was sent to you recently. Check your inbox and spam folder, or ask again a little later.',
+  email_verification_send_failed:
+    'The email server did not take the message, so no link was sent. Try again later, or ask an administrator to check the email channel with Send test.',
+  email_verification_unavailable: NEEDS_WORKERS('send email'),
   provider_not_shipped:
     'This integration’s provider is not part of this version, so it cannot be changed here. Create one with a provider this version offers.',
   organisation_default_not_communication:

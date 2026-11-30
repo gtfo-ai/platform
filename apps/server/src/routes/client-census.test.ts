@@ -1190,6 +1190,25 @@ describe('the client’s endpoint list against the server’s router', () => {
     }
   }, 15_000);
 
+  // S-31.2 (TD-039 decision 4): *Verify your email*, named positively and refusing an anonymous
+  // caller before its body is read.
+  it('names the email verification path and refuses an anonymous caller on it (S-31.2)', async () => {
+    const paths = clientPaths(
+      coreClientFiles().map((path) => ({
+        path,
+        source: readSource(path),
+      })),
+    );
+    expect(paths).toContain('/api/me/email-verification');
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/me/email-verification',
+      payload: {},
+    });
+    const body = response.json() as ApiErrorBody;
+    expect(`${response.statusCode} ${body.error?.code ?? ''}`).toBe('401 unauthenticated');
+  }, 15_000);
+
   it('refuses an anonymous caller on every served path that is not deliberately public', async () => {
     const paths = clientPaths(
       coreClientFiles().map((path) => ({

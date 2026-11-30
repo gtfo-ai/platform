@@ -355,9 +355,11 @@ export interface MutatingActionRequest<TResult> extends BaseActionRequest<TResul
   describeResult(result: TResult): JsonObject | null;
   /**
    * **One provider call, never retried here** (S-28.15, TD-038 decision 5). Absent for every
-   * request but the platform's merge: a merge whose answer was lost (a 502 after GitLab merged) must
-   * not be sent again blind — the caller's job re-reads the merge request before its next try, so
-   * the retry schedule is the job's three tries and not this executor's.
+   * request but the platform's merge and a personal notification's send: a merge whose answer was
+   * lost (a 502 after GitLab merged) must not be sent again blind — the caller's job re-reads the
+   * merge request before its next try, so the retry schedule is the job's three tries and not this
+   * executor's — and an email whose server dropped the connection after `DATA` may have been
+   * delivered (S-31.2, `notify/channel-send.ts`).
    */
   readonly singleAttempt?: true;
   /**

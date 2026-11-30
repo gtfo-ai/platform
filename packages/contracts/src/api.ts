@@ -658,6 +658,18 @@ export const testNotificationChannelResponseSchema = z.strictObject({
   detail: z.string(),
 });
 
+/**
+ * `POST /api/me/email-verification` — the *Verify your email* link was sent to the caller's own
+ * address (TD-039 decision 4, S-31.2). The link is never in the answer: it reaches the person only
+ * through their mailbox, which is what proving the address means.
+ */
+export const emailVerificationRequestedSchema = z.strictObject({
+  /** The address the link went to — the caller's own, the only one it can go to. */
+  email: nonEmptyStringSchema,
+  /** How long the link is valid. */
+  expires_in_seconds: z.int().positive(),
+});
+
 // ── Projects and configuration ───────────────────────────────────────────────
 
 /** A key a configuration layer states that the platform does not apply, with the reason. */
@@ -4610,6 +4622,7 @@ export type RetireNotificationChannelResponse = z.infer<
   typeof retireNotificationChannelResponseSchema
 >;
 export type TestNotificationChannelResponse = z.infer<typeof testNotificationChannelResponseSchema>;
+export type EmailVerificationRequested = z.infer<typeof emailVerificationRequestedSchema>;
 export type TestIntegrationResponse = z.infer<typeof testIntegrationResponseSchema>;
 export type IntegrationProviderConfigField = z.infer<typeof integrationProviderConfigFieldSchema>;
 export type IntegrationProvider = z.infer<typeof integrationProviderSchema>;

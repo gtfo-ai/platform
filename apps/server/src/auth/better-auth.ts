@@ -82,6 +82,20 @@ export interface CreateAuthOptions {
    * leases then expire at their own TTL instead (`docs/technical/BACKLOG.md` 711).
    */
   readonly onUserDeactivated?: (userId: string) => Promise<void>;
+  /**
+   * Sends the *Verify your email* link (TD-039 decision 4, S-31.2) — the served instance passes
+   * the email channel's sender (`notification-email.ts`). Present, it becomes Better Auth's
+   * `emailVerification.sendVerificationEmail`, with every automatic send off: nothing is sent at
+   * sign-up or sign-in, only when the person asks through `POST /api/me/email-verification`, which
+   * rate-limits the ask (BACKLOG 1679). Better Auth's own `POST /api/auth/send-verification-email`
+   * is refused at the mount (`auth/plugin.ts`): its session-less branch would email any unverified
+   * address an anonymous caller names. Absent (the bootstrap instance, a process with no
+   * integration stack): Better Auth has no verification email at all.
+   */
+  readonly sendVerificationEmail?: (input: {
+    readonly email: string;
+    readonly url: string;
+  }) => Promise<void>;
 }
 
 /** A user row an update produced, as far as deactivation reads it. */
@@ -104,7 +118,31 @@ const reportHookFailure = (context: unknown, error: unknown, hook = 'onSessionCr
   }
 };
 
-/** The served instance's two hooks; each present only when its callback is. */
+/** The *Verify your email* link's lifetime, in seconds (Better Auth's `emailVerification.expiresIn`). */
+export const EMAIL_VERIFICATION_EXPIRES_IN_SECONDS = 60 * 60;
+
+/** A user update as the `before` hook sees it: only the fields the update writes. */
+interface UserUpdate {
+  readonly email?: unknown;
+  readonly emailVerified?: unknown;
+}
+
+/**
+ * **A change of address clears its verification** (TD-039 decision 4, S-31.2). The only writer of
+ * `users.email` in this build is the admin plugin's `update-user`, which leaves `emailVerified` as
+ * it was — so a verified address an administrator changed would stay "verified" for an address
+ * nobody proved, and the next personal notification would go there. Any update that writes an
+ * email writes `emailVerified: false` with it (Better Auth's own change-email flow, which is the one
+ * path that sets both at once, is not enabled). An update that writes no email is left alone.
+ */
+export const clearVerificationOnAddressChange = async (
+  update: UserUpdate,
+): Promise<{ data: { emailVerified: false } } | undefined> =>
+  typeof update.email === 'string' ? { data: { emailVerified: false } } : undefined;
+
+/**
+ * The instance's hooks: the address-change rule always, the two callbacks each when present.
+ */
 const databaseHooksOf = (options: CreateAuthOptions): BetterAuthOptions['databaseHooks'] => ({
   ...(options.onSessionCreated === undefined
     ? {}
@@ -124,11 +162,12 @@ const databaseHooksOf = (options: CreateAuthOptions): BetterAuthOptions['databas
           },
         },
       }),
-  ...(options.onUserDeactivated === undefined
-    ? {}
-    : {
-        user: {
-          update: {
+  user: {
+    update: {
+      before: async (update: UserUpdate) => clearVerificationOnAddressChange(update),
+      ...(options.onUserDeactivated === undefined
+        ? {}
+        : {
             after: async (user: UpdatedUser, context: unknown) => {
               if (!isDeactivated(user)) {
                 return;
@@ -139,9 +178,9 @@ const databaseHooksOf = (options: CreateAuthOptions): BetterAuthOptions['databas
                 reportHookFailure(context, error, 'onUserDeactivated');
               }
             },
-          },
-        },
-      }),
+          }),
+    },
+  },
 });
 
 /**
@@ -261,10 +300,29 @@ export const authOptions = (options: CreateAuthOptions): BetterAuthOptions => {
       fields: { expiresAt: 'expires_at', createdAt: 'created_at', updatedAt: 'updated_at' },
     },
 
-    // No `databaseHooks` key at all on the bootstrap instance, which passes neither hook.
-    ...(options.onSessionCreated === undefined && options.onUserDeactivated === undefined
+    // Every instance clears a changed address's verification (S-31.2); the bootstrap instance
+    // passes neither callback, so it has that hook and no other.
+    databaseHooks: databaseHooksOf(options),
+
+    // S-31.2 (TD-039 decision 4): the *Verify your email* link, only when a sender is composed,
+    // and never on its own — not at sign-up, not at sign-in, never required to sign in.
+    ...(options.sendVerificationEmail === undefined
       ? {}
-      : { databaseHooks: databaseHooksOf(options) }),
+      : {
+          emailVerification: {
+            sendVerificationEmail: async ({
+              user,
+              url,
+            }: {
+              user: { email: string };
+              url: string;
+            }) => options.sendVerificationEmail?.({ email: user.email, url }),
+            sendOnSignUp: false,
+            sendOnSignIn: false,
+            autoSignInAfterVerification: false,
+            expiresIn: EMAIL_VERIFICATION_EXPIRES_IN_SECONDS,
+          },
+        }),
 
     plugins: [
       admin({

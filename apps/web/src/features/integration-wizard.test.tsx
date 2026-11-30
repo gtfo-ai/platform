@@ -12,7 +12,7 @@ import {
   configIssuesOf,
   findShippedProvider,
   type ProviderCatalogueEntry,
-  SHIPPED_PROVIDERS,
+  shippedIntegrationProviders,
   toIntegrationProvider,
 } from '@platform/integrations';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -34,7 +34,7 @@ const SESSION: SessionResponse = {
   session: { id: '00000000-0000-4000-8000-000000000002' },
 };
 
-const PROVIDERS = { items: SHIPPED_PROVIDERS.map(toIntegrationProvider) };
+const PROVIDERS = { items: shippedIntegrationProviders().map(toIntegrationProvider) };
 
 /**
  * A value per required field **name**, never per provider: a sixth provider whose required field is
@@ -199,7 +199,7 @@ describe('the add-integration wizard', () => {
     const { fetchImpl } = recorder();
     render(createApp({ fetchImpl, realtime: false }).element);
     const radios = await screen.findAllByRole('radio');
-    expect(radios).toHaveLength(SHIPPED_PROVIDERS.length);
+    expect(radios).toHaveLength(shippedIntegrationProviders().length);
     expect(document.body.textContent).toContain('Ticket tracker — Where tickets come from');
     const next = screen.getByRole('button', { name: 'Continue to configuration' });
     expect((next as HTMLButtonElement).disabled).toBe(true);
@@ -310,7 +310,7 @@ describe('the add-integration wizard', () => {
    * parsed with that same schema (`configIssuesOf`), so "the form sends each provider's required
    * fields" is a statement about a document the provider accepts, not about a list of keys.
    */
-  it.each(SHIPPED_PROVIDERS.map((entry) => [entry.id, entry] as const))(
+  it.each(shippedIntegrationProviders().map((entry) => [entry.id, entry] as const))(
     'creates a %s integration with every field its schema requires',
     async (id, entry) => {
       const { sent, fetchImpl } = recorder();

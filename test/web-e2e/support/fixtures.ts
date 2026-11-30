@@ -76,7 +76,7 @@ import {
   workersResponseSchema,
 } from '@platform/contracts';
 import { compilePipeline, resolveIterationLimits, SHIPPED_TEMPLATES } from '@platform/domain';
-import { SHIPPED_PROVIDERS, toIntegrationProvider } from '@platform/integrations';
+import { shippedIntegrationProviders, toIntegrationProvider } from '@platform/integrations';
 import { pipelineGraphOf } from '../../../apps/server/src/queries/pipeline-graph.js';
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -1739,7 +1739,7 @@ export const integrations = {
  * (WP-100), so the create form this tier drives renders the fields the shipped providers require.
  */
 export const integrationProviders = integrationProvidersResponseSchema.parse({
-  items: SHIPPED_PROVIDERS.map(toIntegrationProvider),
+  items: shippedIntegrationProviders().map(toIntegrationProvider),
 });
 
 /**

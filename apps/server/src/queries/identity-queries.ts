@@ -79,6 +79,23 @@ export const userMayAct = (
   now: Date,
 ): boolean => user.status !== 'disabled' && !isBanInForce(user.banned, user.banExpires, now);
 
+/**
+ * A person's address and whether they proved it (TD-039 decision 4, S-31.2): email is sent only
+ * to an address whose `email_verified` is true, so this is read where a send is decided — never
+ * off a session's cached copy.
+ */
+export const findEmailState = async (
+  database: Database,
+  id: string,
+): Promise<{ readonly email: string; readonly emailVerified: boolean } | null> => {
+  const rows = await database
+    .select({ email: users.email, emailVerified: users.emailVerified })
+    .from(users)
+    .where(eq(users.id, id))
+    .limit(1);
+  return rows[0] ?? null;
+};
+
 export const findUserById = async (database: Database, id: string): Promise<IdentityRow | null> => {
   const rows = await database
     .select({

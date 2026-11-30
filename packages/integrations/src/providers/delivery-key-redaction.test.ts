@@ -86,6 +86,7 @@ import { createJiraCloudRegistration } from './jira-cloud/registration.js';
 import { lokiProviderRegistration } from './loki/index.js';
 import { sentryProviderRegistration } from './sentry/index.js';
 import { slackProviderRegistration } from './slack/index.js';
+import { smtpProviderRegistration } from './smtp/index.js';
 
 const NOW = '2026-06-01T10:30:00.000Z' as const;
 const clock = fixedClock(NOW);
@@ -132,6 +133,7 @@ const JIRA_WEBHOOK_SECRET = 'FAKE-PLANTED-jira-webhook-secret-0123456789';
 const LOKI_TOKEN = 'FAKE-PLANTED-loki-bearer-token-0123456789';
 const SENTRY_TOKEN = 'FAKE-PLANTED-sentry-auth-token-0123456789';
 const SLACK_SIGNING_SECRET = 'FAKE-PLANTED-slack-signing-secret-0123456789';
+const SMTP_PASSWORD = 'FAKE-PLANTED-smtp-password-0123456789';
 
 const jiraRegistration = createJiraCloudRegistration({
   clock,
@@ -232,6 +234,25 @@ const CASES: Readonly<Record<string, DeliveryKeyCase>> = {
       headers: {},
       body: JSON.stringify({ type: 'event_callback', event_id: `Ev-${SLACK_SIGNING_SECRET}` }),
     },
+  },
+  // S-31.2: a notification channel receives nothing — the first assertion holds it to that.
+  smtp: {
+    planted: SMTP_PASSWORD,
+    port: () =>
+      smtpProviderRegistration.create({
+        integrationId: INTEGRATION_ID,
+        config: {
+          host: 'smtp.example.test',
+          port: 587,
+          tls: 'starttls',
+          username: 'agentic@example.test',
+          from_address: 'agentic@example.test',
+          password: SMTP_PASSWORD,
+        },
+        secrets: { password: SMTP_PASSWORD },
+        redactor: noSecretsRedactor(),
+      }),
+    delivery: null,
   },
 };
 

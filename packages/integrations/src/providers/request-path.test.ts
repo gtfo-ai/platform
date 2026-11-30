@@ -51,6 +51,7 @@ import { noSecretsRedactor, type ObservabilityErrorsPort } from '@platform/appli
 import { fixedClock } from '@platform/domain';
 import { describe, expect, it } from 'vitest';
 import { createLokiRegistration } from './loki/index.js';
+import { NOT_HTTP_PROVIDERS } from './not-http.js';
 import { createSentryRegistration } from './sentry/index.js';
 
 const NOW = '2026-06-01T10:30:00.000Z' as const;
@@ -214,5 +215,17 @@ describe('Sentry: every caller-supplied path segment is encoded', () => {
    */
   it('refuses a hostile organization in the binding, before the encoder is reached', () => {
     expect(() => sentryPort([], 'acme/../../evil')).toThrow(/expected a Sentry slug/);
+  });
+});
+
+/**
+ * TD-039 decision 7 (S-31.2): this file covers the two adapters that splice a caller's string into
+ * a request path. A provider that builds no request path at all is declared in `not-http.ts`, with
+ * its reason, and the set is closed — `smtp` alone — so no HTTP provider can be excused from the
+ * three HTTP-shaped censuses by being named there.
+ */
+describe('the providers declared to make no HTTP request', () => {
+  it('is smtp alone, and smtp builds no request path for this file to hold', () => {
+    expect([...NOT_HTTP_PROVIDERS.keys()]).toEqual(['smtp']);
   });
 });

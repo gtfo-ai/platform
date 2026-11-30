@@ -20,7 +20,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import fastifyPlugin from 'fastify-plugin';
 import { compileTrust, type TrustProxySetting } from '../client-address.js';
-import { CrossSiteRequestError, UnauthorizedError } from '../errors.js';
+import { CrossSiteRequestError, HttpError, UnauthorizedError } from '../errors.js';
 import type { Database } from '../queries/identity-queries.js';
 import { findUserById } from '../queries/identity-queries.js';
 import type { Auth } from './better-auth.js';
@@ -142,6 +142,39 @@ export const toWebRequest = (
   });
 };
 
+/**
+ * Better Auth endpoints the mount refuses (S-31.2, TD-039 decision 4), by path.
+ *
+ * `send-verification-email` has a branch for a caller **with no session**: it emails a
+ * verification link to any unverified account whose address the caller names (with a 500 ms floor
+ * so the answer does not say whether the account exists). That is an unauthenticated way to make
+ * the organisation's SMTP account mail its people, at whatever rate a caller likes — so it is never
+ * reached over HTTP. A person asks for their link through `POST /api/me/email-verification`, which
+ * needs a session, rate-limits the ask (BACKLOG 1679) and then calls the same Better Auth endpoint
+ * in-process (`auth.api.sendVerificationEmail`), where this mount is not in the way. The link
+ * itself (`GET /api/auth/verify-email`) is Better Auth's and stays open: it is the token's check.
+ */
+export const REFUSED_AUTH_PATHS: readonly string[] = ['/api/auth/send-verification-email'];
+
+/**
+ * Whether the mount refuses this request — compared on the normalised path (percent-escapes, case,
+ * repeated and trailing slashes, the query string), so no spelling of the path reaches the endpoint.
+ */
+export const isRefusedAuthPath = (url: string): boolean => {
+  const raw = url.split(/[?#]/)[0] ?? '';
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    // A malformed escape is compared as written.
+  }
+  const path = decoded
+    .toLowerCase()
+    .replace(/\/{2,}/g, '/')
+    .replace(/\/+$/, '');
+  return REFUSED_AUTH_PATHS.includes(path);
+};
+
 const plugin: FastifyPluginAsync<AuthPluginOptions> = async (
   app: FastifyInstance,
   options: AuthPluginOptions,
@@ -235,6 +268,13 @@ const plugin: FastifyPluginAsync<AuthPluginOptions> = async (
       // threshold anyway, so the exclusion costs nothing measurable and removes the question.
       compress: false,
       handler: async (request, reply) => {
+        if (isRefusedAuthPath(request.url)) {
+          throw new HttpError(
+            404,
+            'not_found',
+            'this endpoint is not served; ask for your verification link with POST /api/me/email-verification',
+          );
+        }
         const response = await options.auth.handler(toWebRequest(request, origin, trusted));
         reply.status(response.status);
         for (const [key, value] of response.headers) {

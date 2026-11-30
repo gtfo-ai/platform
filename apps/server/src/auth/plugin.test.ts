@@ -1,7 +1,13 @@
 import type { FastifyRequest } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { compileTrust } from '../client-address.js';
-import { applyClientAddress, CSRF_HEADER_VALUE, csrfViolation, toWebRequest } from './plugin.js';
+import {
+  applyClientAddress,
+  CSRF_HEADER_VALUE,
+  csrfViolation,
+  isRefusedAuthPath,
+  toWebRequest,
+} from './plugin.js';
 
 const ORIGIN = 'https://agentic.example.com';
 const base = {
@@ -139,5 +145,33 @@ describe('toWebRequest with an address list (WP-280)', () => {
   it('keeps them for a peer the list trusts', () => {
     const built = toWebRequest(request('203.0.113.4'), 'http://localhost:8080', trusted);
     expect(built.headers.get('cf-connecting-ip')).toBe('192.0.2.1');
+  });
+});
+
+/**
+ * S-31.2 (TD-039 decision 4, BACKLOG 1679): Better Auth's `send-verification-email` emails any
+ * unverified address an anonymous caller names, so the mount never serves it — in any spelling —
+ * while the link's own check (`verify-email`) and every other auth path stay served.
+ */
+describe('isRefusedAuthPath (S-31.2)', () => {
+  it.each([
+    '/api/auth/send-verification-email',
+    '/api/auth/send-verification-email/',
+    '/api/auth/send-verification-email?x=1',
+    '/API/Auth/Send-Verification-Email',
+    '/api/auth//send-verification-email',
+    '/api/auth/send%2Dverification-email',
+  ])('refuses %s', (url) => {
+    expect(isRefusedAuthPath(url)).toBe(true);
+  });
+
+  it.each([
+    '/api/auth/verify-email?token=x',
+    '/api/auth/sign-in/email',
+    '/api/auth/get-session',
+    '/api/auth/change-password',
+    '/api/auth/send-verification-email-x',
+  ])('serves %s', (url) => {
+    expect(isRefusedAuthPath(url)).toBe(false);
   });
 });

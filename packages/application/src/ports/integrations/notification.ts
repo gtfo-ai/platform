@@ -63,6 +63,13 @@ export interface NotificationCapabilities {
   readonly recipientKind: 'email' | 'chat_id' | 'user_id';
   /** The provider's own body bound, at most {@link NOTIFICATION_TEXT_MAX_CHARS}. */
   readonly maxTextChars: number;
+  /**
+   * What the administrator's *Send test* does (TD-039 decision 8): `send_to_self` delivers a real
+   * message to the administrator's own address (email, a Slack DM), `probe` asks the provider's
+   * read-only `testConnection` (Telegram's `getMe`, where the administrator may have no linked
+   * chat). Absent is `probe`.
+   */
+  readonly adminTest?: 'probe' | 'send_to_self';
 }
 
 export interface NotificationChannelPort extends IntegrationPort<NotificationCapabilities> {

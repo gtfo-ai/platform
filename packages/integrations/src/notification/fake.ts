@@ -36,6 +36,9 @@
  *  6. **Different — message ids are sequential** (`fake-1`, `fake-2`, …).
  *  7. **Different — two credential fields, `password` and `signing_key`**, so omit = keep is proven
  *     on a channel whose other credential survives a rotation; only `password` is ever quoted.
+ *  8. **Scripted — `adminTest`** (S-31.2): absent, *Send test* asks the probe (S-31.1's shape);
+ *     `send_to_self` makes it a real `send` to the administrator, as the `smtp` channel's is, so the
+ *     integration tier drives that branch with a channel that records what it delivered.
  */
 import {
   bindingSecretRedactor,
@@ -89,6 +92,11 @@ export interface FakeNotificationOptions {
   readonly failure?: 'throw' | 'answer';
   /** Recipients the provider refuses (divergence 5). */
   readonly unreachable?: readonly string[];
+  /**
+   * What the administrator's *Send test* does with this channel (divergence 8). Absent: `probe`,
+   * as S-31.1 built it; `send_to_self` makes it the email channel's real send.
+   */
+  readonly adminTest?: 'probe' | 'send_to_self';
   readonly now?: () => string;
 }
 
@@ -131,6 +139,7 @@ export const createFakeNotificationChannel = (
     capabilities: (): NotificationCapabilities => ({
       recipientKind: 'email',
       maxTextChars: 4000,
+      ...(options.adminTest === undefined ? {} : { adminTest: options.adminTest }),
     }),
     testConnection: async (): Promise<HealthProbe> => {
       if (options.failure === 'throw') {
@@ -184,7 +193,7 @@ export const createFakeNotificationChannel = (
  * registration's does; the catalogue judges the account's document without it.
  */
 export const fakeNotificationRegistration = (
-  script: Pick<FakeNotificationOptions, 'failure' | 'unreachable'> = {},
+  script: Pick<FakeNotificationOptions, 'failure' | 'unreachable' | 'adminTest'> = {},
 ): ProviderRegistration<'notification'> => ({
   id: FAKE_NOTIFICATION_PROVIDER,
   type: 'notification',
