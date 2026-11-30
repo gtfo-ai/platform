@@ -12,7 +12,8 @@
  *   is no action. The round is `iteration_counters[loop]` of `loop_limits[loop]`, and only for a
  *   return whose row proves which loop it spent (`loop` is not `null`); a CI failure names its jobs.
  * - **stopped** — the task is waiting for a person and `stop` says why: the rounds are used up, the
- *   same failure came back (three times in a row for CI, product/04 S4), or the check got no answer
+ *   same failure came back (for CI: three times in a row, or again on a head the Developer did not
+ *   change — product/04 S4, TD-040; one sentence true for both), or the check got no answer
  *   (nothing failed: the recorded sentence follows, as untrusted text). The next step follows it.
  * - **not recorded** — a return whose row holds no reason, or no target, says so.
  *
@@ -185,7 +186,7 @@ export interface StopWords {
   readonly sentence: string;
   /** The one next step. */
   readonly next: string;
-  /** The card's short form — "CI failed the same way 3 times". */
+  /** The card's short form — "CI failed the same way again". */
   readonly short: string;
   /**
    * For a check that got no answer, the lead-in before the recorded sentence ("What the platform
@@ -225,12 +226,12 @@ export const stopWords = (stop: TaskStop, limits: Limits): StopWords => {
     case 'same_failure':
       return {
         sentence: isCi(stop)
-          ? `CI failed the same way three times in a row${jobs === null ? '' : ` (${jobs})`}, so the agent stopped.`
+          ? `CI failed the same way again${jobs === null ? '' : ` (${jobs})`}, so another Implementation round would not change it and the agent stopped.`
           : `${stage} found the same problems as the round before, so the agent stopped.`,
         next: isCi(stop)
-          ? 'Look at the failing job on the merge request, then retry the stage or work on it yourself.'
+          ? 'Read the failing job’s log on the merge request, fix the cause or re-run the pipeline, then retry the stage or work on it yourself.'
           : 'Read what the stage found, then retry the stage or work on it yourself.',
-        short: isCi(stop) ? 'CI failed the same way 3 times' : `${stage} · same problems again`,
+        short: isCi(stop) ? 'CI failed the same way again' : `${stage} · same problems again`,
         recordedLead: null,
       };
     case 'no_answer':

@@ -389,12 +389,12 @@ describe('stopped: why the agent stopped, and the one next step', () => {
       { state: 'needs_human', current_stage: 'ci_gate' },
     );
 
-  it('says the same failure came back three times, then Retry or work on it yourself', () => {
+  it('says the same CI failure came back, then Retry or work on it yourself', () => {
     renderCallout(stopped(stop()));
     expect(screen.getByTestId('needs-you-callout')).toBeTruthy();
     expect(document.querySelector('[data-stop="same_failure"]')).not.toBeNull();
     expect(document.querySelector('[data-stop-sentence]')?.textContent).toBe(
-      'CI failed the same way three times in a row (job unit), so the agent stopped.',
+      'CI failed the same way again (job unit), so another Implementation round would not change it and the agent stopped.',
     );
     expect(document.querySelector('[data-stop-next]')?.textContent).toContain(
       'retry the stage or work on it yourself',

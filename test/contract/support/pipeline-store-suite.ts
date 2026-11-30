@@ -3442,6 +3442,25 @@ export const runPipelineStoreContract = (harness: PipelineStoreHarness): void =>
         expect(await store.tasks.previousCiAttempt(tx, id, 'rebase_gate', 2)).toBeNull();
       });
 
+      it('answers no notes when the completed attempt left none, though an earlier attempt did — never the latest notes', async () => {
+        const stored = task();
+        await store.tasks.insert(tx, stored);
+        const id = stored.task.id;
+        await enter(id, 'implementation', 1);
+        await notes(id, 1, await developerRun(id, 1), 'the first attempt said this');
+        await close(id, 'implementation', 1, 'completed');
+        await enter(id, 'ci_gate', 1);
+        await sign(id, 1);
+        await close(id, 'ci_gate', 1, 'returned');
+        await enter(id, 'implementation', 2);
+        await developerRun(id, 2);
+        await close(id, 'implementation', 2, 'completed');
+        await enter(id, 'ci_gate', 2);
+        expect(
+          (await store.tasks.previousCiAttempt(tx, id, 'ci_gate', 2))?.completedTarget,
+        ).toEqual({ attempt: 2, notesSummary: null });
+      });
+
       it('answers no completed target when the Implementation attempt in between did not complete', async () => {
         const stored = task();
         await store.tasks.insert(tx, stored);

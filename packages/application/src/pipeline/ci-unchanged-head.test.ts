@@ -385,6 +385,26 @@ describe('a CI failure on a head the Developer did not change (TD-040)', () => {
     expect(
       reasons.every((reason) => reason.startsWith('ci_fix iteration limit of 0 reached')),
     ).toBe(true);
+
+    // WP-60 review round 3, held here since S-32.1 moved `saga.test.ts`'s case onto TD-040's
+    // ending: a second retry re-reads the **same** pipeline a third time, and one red pipeline
+    // counts once (`distinctPipelines`) — three observations are not the three-in-a-row streak, so
+    // the gate returns again. Without the collapse attempt 3 would close `failed`/`converged`.
+    await retryStageCommand(harness.humanCommands, {
+      taskId: taskOf(harness).task.id,
+      userId: USER,
+      stage: 'ci_gate' as Slug,
+    });
+    await harness.drain();
+    expect(ciRows(harness)).toEqual([
+      [1, 'returned', null],
+      [2, 'returned', null],
+      [3, 'returned', null],
+    ]);
+    const after = escalations(harness).map((entry) => entry.payload.reason);
+    expect(after).toHaveLength(3);
+    expect(after.some((reason) => reason.includes('three times in a row'))).toBe(false);
+    expect(after).not.toContain(UNCHANGED_HEAD_REASON);
   });
 
   it('does not fire for a person’s hand-back at the gate with no completed Implementation in between: the gate returns', async () => {

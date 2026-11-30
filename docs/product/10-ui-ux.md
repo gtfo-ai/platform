@@ -89,9 +89,11 @@ reviewer's return sends the task to an earlier stage. Until that stage ends, the
 callout's slot carry one sentence. It names the cause, who acts, and how many tries are left:
 - **The agent is on it:** "CI failed on the merge request (job *unit*): the Developer is fixing it (round 2 of 3)." The failing job
   is linked by name (through `safeHref`). There is no action, because nothing is asked of the reader.
-- **It stopped:** when the rounds are used up, or the same failure came back (three times in a row for CI, product/04
-  S4), the escalation says which one. "CI failed the same way three times in a row (job *unit*), so the agent stopped." The one next step follows it: look at the job,
-  then *Retry* or *Take over*.
+- **It stopped:** when the rounds are used up, or the same failure came back (for CI: three times in a row, or again on
+  a head the Developer did not change — product/04 S4, TD-040), the escalation says which one. "CI failed the same way
+  again (job *unit*), so another Implementation round would not change it and the agent stopped." The one next step
+  follows it: read the job's log, fix the cause or re-run the pipeline, then *Retry* or *Take over*. The words are true
+  for both CI endings; the escalation's reason, on the task page, tells them apart.
 - **The board card** shows the same fact in short form ("CI failed · fixing, round 2/3"). The stage timeline draws the
   return as a loop with its reason, as above.
 - A return whose reason was not recorded says so ("went back from CI; the reason was not recorded"). It never
