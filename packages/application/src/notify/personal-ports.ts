@@ -5,9 +5,10 @@
  *
  * A personal notification is one `personal_notifications` row (migration 0125): one person, one
  * channel, one cause, one class. The row is written by the **decision**
- * (`personal-decide.ts`) in the transaction of its cause and ended by the **send**
- * (`personal-duty.ts`) — `delivered`, `skipped` with a reason, `failed`, or `would_have` for a
- * shadow task. Nothing else writes it, except the recovery pass's mark and its `failed: stranded`
+ * (`personal-decide.ts`) in the transaction of its cause — `held_until` set when the person's quiet
+ * window holds it (S-31.6) — and ended by the **send** (`personal-duty.ts`) — `delivered`,
+ * `skipped` with a reason, `failed`, or `would_have` for a shadow task; the send may re-hold it once
+ * (`holdUntil`). Nothing else writes it, except the recovery pass's mark and its `failed: stranded`
  * ending (`recovery/personal-notification.ts`).
  */
 import type { DomainEvent, Id, IsoDateTime, PersonalNotificationClass } from '@platform/contracts';
@@ -76,13 +77,24 @@ export interface NewPersonalNotification {
   readonly notificationClass: PersonalNotificationClass;
   readonly causeKey: string;
   readonly createdAt: IsoDateTime;
+  /** Quiet hours (S-31.6): the window's end when the decision fell inside it, else `null`. */
+  readonly heldUntil: IsoDateTime | null;
 }
 
 export interface StoredPersonalNotification extends NewPersonalNotification {
   readonly status: PersonalNotificationStatus;
   readonly reason: string | null;
-  readonly heldUntil: IsoDateTime | null;
   readonly recoveryAttemptedAt: IsoDateTime | null;
+}
+
+/**
+ * A person's quiet window (TD-039 amendment B, S-31.6) — `notification_quiet_hours`, times as
+ * `HH:MM` (the store normalises PostgreSQL's `HH:MM:SS`), `timeZone` `null` for the organisation's.
+ */
+export interface StoredQuietHours {
+  readonly startsAt: string;
+  readonly endsAt: string;
+  readonly timeZone: string | null;
 }
 
 /** Where a person is reached on a channel, or why they cannot be (TD-039 decision 4). */
@@ -128,6 +140,16 @@ export interface PersonalNotificationStore {
    */
   record(tx: Transaction, rows: readonly NewPersonalNotification[]): Promise<readonly Id[]>;
   load(tx: Transaction, id: Id): Promise<StoredPersonalNotification | null>;
+  /** The person's quiet window, or `null` when they set none (S-31.6). */
+  quietHours(tx: Transaction, userId: Id): Promise<StoredQuietHours | null>;
+  /**
+   * Re-holds a row (S-31.6: the window moved under it) — sets `held_until`, **only while the row is
+   * `pending`**, and answers whether this call did.
+   */
+  holdUntil(
+    tx: Transaction,
+    input: { readonly id: Id; readonly heldUntil: IsoDateTime },
+  ): Promise<boolean>;
   /** `users.status = 'active'`. */
   userActive(tx: Transaction, userId: Id): Promise<boolean>;
   /** The person's address on a channel of this kind, or why there is none. */

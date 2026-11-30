@@ -139,6 +139,11 @@ import {
   recipientOf,
   saveNotificationPreferences,
 } from './queries/notification-preference-queries.js';
+import {
+  listHeldNotifications,
+  readQuietHours,
+  saveQuietHours,
+} from './queries/notification-quiet-hours-queries.js';
 import { unassignedTakersOf } from './queries/offer-waiting.js';
 import {
   assertBindingItemsWritable,
@@ -215,6 +220,7 @@ import {
   registerNotificationChannelRoutes,
 } from './routes/notification-channels.js';
 import { registerNotificationPreferenceRoutes } from './routes/notification-preferences.js';
+import { registerNotificationQuietHoursRoutes } from './routes/notification-quiet-hours.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { type ReadinessReport, registerOpsRoutes } from './routes/ops.js';
 import { registerOrgRoutes } from './routes/org.js';
@@ -1269,6 +1275,19 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
     await registerNotificationAddressRoutes(app, {
       database: options.database,
       visibleProjects,
+    });
+    // S-31.6 (TD-039 amendment B): a person's quiet hours, and the messages they hold now.
+    await registerNotificationQuietHoursRoutes(app, {
+      queries: {
+        projectRole: async (projectId, userId) =>
+          findProjectRole(options.database, projectId, userId),
+        visibleProjects,
+        read: async (userId) => readQuietHours(options.database, userId),
+        save: async (input) => saveQuietHours(options.database, input),
+        held: async (input) => listHeldNotifications(options.database, input),
+      },
+      organisationTimeZone: config.timezone,
+      clock: { now: () => new Date().toISOString() },
     });
     // WP-34: shadow mode's one command and two reads (product/10:20). The eight database functions
     // are bound here so the route module names none of them (`routes/shadow.ts`'s `ShadowQueries`).

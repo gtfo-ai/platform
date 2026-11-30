@@ -338,6 +338,9 @@ export const remindWaitingAggregate = async (
         store: options.store,
         ids: options.ids,
         clock: options.clock,
+        // S-31.6: a window with no zone of its own is read in the organisation's — the calendar's.
+        timezone: options.calendar.timezone,
+        ...(options.logger === undefined ? {} : { logger: options.logger }),
       },
       scope.tx,
       {
@@ -348,14 +351,19 @@ export const remindWaitingAggregate = async (
       },
     ),
   );
-  for (const notificationId of personal) {
-    await enqueuePersonalNotification(options.jobs, {
-      duty: 'notify_personal',
-      notification_id: notificationId,
-      task_id: plan.taskId,
-      reminder_of: id,
-      reminder_aggregate: aggregate,
-    });
+  for (const row of personal) {
+    // S-31.6: a reminder decided inside the owner's quiet window starts when the window ends.
+    await enqueuePersonalNotification(
+      options.jobs,
+      {
+        duty: 'notify_personal',
+        notification_id: row.id,
+        task_id: plan.taskId,
+        reminder_of: id,
+        reminder_aggregate: aggregate,
+      },
+      row.heldUntil,
+    );
   }
   await enqueueOutbound(options.jobs, {
     duty: 'notify',

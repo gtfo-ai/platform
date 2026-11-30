@@ -12,6 +12,7 @@
  *   `recovery_attempted_at`, does nothing while the attempt is younger than ten minutes, then ends
  *   the row `failed: stranded`, and finds it no more.
  * - **The recipient rule** the duty asks: a verified email, a linked or unreachable address.
+ * - **Quiet hours** (S-31.6): the window read back, every class held to its end, the re-hold.
  */
 import type { Jobs, Transaction, UnitOfWork } from '@platform/application';
 import {
@@ -19,7 +20,7 @@ import {
   PERSONAL_NOTIFICATION_ENDING_AFTER_MS,
   recoverPersonalNotifications,
 } from '@platform/application';
-import type { Id, IsoDateTime } from '@platform/contracts';
+import type { Id, IsoDateTime, PersonalNotificationClass } from '@platform/contracts';
 import { SHIPPED_TEMPLATES } from '@platform/domain';
 import { notify, pipeline as pipelineAdapters } from '@platform/infrastructure';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -55,17 +56,24 @@ const decide = (input: {
   causeKey: string;
   createdAt: IsoDateTime;
   actorUserId?: Id;
+  notificationClass?: PersonalNotificationClass;
 }) =>
   decidePersonalNotifications(
-    { personal: { store }, store: { tasks }, ids, clock: { now: () => input.createdAt } },
+    {
+      personal: { store },
+      store: { tasks },
+      ids,
+      clock: { now: () => input.createdAt },
+      timezone: 'UTC',
+    },
     tx(),
     {
       taskId: input.taskId,
-      notificationClass: 'escalation',
+      notificationClass: input.notificationClass ?? 'escalation',
       causeKey: input.causeKey,
       actorUserId: input.actorUserId ?? null,
     },
-  );
+  ).then((rows) => rows.map((row) => row.id));
 
 beforeAll(async () => {
   database = await createMigratedDatabase('personal_notifications');
@@ -317,5 +325,95 @@ describe('PostgresPersonalNotificationStore and the decision (S-31.5)', () => {
     ).toEqual([{ id, taskId: ownedTaskId, heldUntil: at(300), recoveryAttemptedAt: null }]);
     expect(await store.markRecoveryAttempt(tx(), { id: id as Id, at: at(311) })).toBe(true);
     expect(await store.markRecoveryAttempt(tx(), { id: id as Id, at: at(312) })).toBe(false);
+  });
+});
+
+/**
+ * **Quiet hours** (S-31.6, TD-039 amendment B) on PostgreSQL, with the decision's clock injected:
+ * the window row as the settings route writes it (`time` columns, read back as `HH:MM`), every
+ * class decided inside it written with `held_until` = the window's end — `escalation` included —
+ * and the send's re-hold conditional on `pending`.
+ */
+describe('quiet hours on the personal notification rows (S-31.6)', () => {
+  /** 23:30 in Prague on 5 June (CEST); 22:00–07:00 there ends at 05:00Z on 6 June. */
+  const INSIDE = '2026-06-05T21:30:00.000Z' as IsoDateTime;
+  const END = '2026-06-06T05:00:00.000Z' as IsoDateTime;
+  const CLASSES: readonly PersonalNotificationClass[] = [
+    'escalation',
+    'question',
+    'approval',
+    'reminder',
+    'qa_waiting',
+    'ready_to_merge',
+  ];
+
+  it('reads the stored window back as HH:MM, and none for a person who set none', async () => {
+    await client.query(
+      `insert into notification_quiet_hours (user_id, starts_at, ends_at, time_zone)
+       values ($1, '22:00', '07:00', 'Europe/Prague')
+       on conflict (user_id) do update set starts_at = excluded.starts_at,
+         ends_at = excluded.ends_at, time_zone = excluded.time_zone`,
+      [owner],
+    );
+    expect(await store.quietHours(tx(), owner)).toEqual({
+      startsAt: '22:00',
+      endsAt: '07:00',
+      timeZone: 'Europe/Prague',
+    });
+    expect(await store.quietHours(tx(), unverified)).toBeNull();
+  });
+
+  it.each(CLASSES)('holds %s decided inside the window to its end', async (notificationClass) => {
+    const [id] = await decide({
+      taskId: ownedTaskId,
+      causeKey: `event:quiet-${notificationClass}`,
+      createdAt: INSIDE,
+      notificationClass,
+    });
+    expect(id).toBeDefined();
+    const row = await client.query<{ held_until: Date | null; class: string }>(
+      'select held_until, class from personal_notifications where id = $1',
+      [id],
+    );
+    expect(row.rows[0]?.class).toBe(notificationClass);
+    expect(row.rows[0]?.held_until?.toISOString()).toBe(END);
+    // A held row waits for its moment: ninety minutes after its creation the recovery pass would
+    // find an unheld one, and does not find this one before its end.
+    const stranded = (dueBefore: string) =>
+      store
+        .stranded(tx(), { dueBefore: dueBefore as IsoDateTime, attemptedBefore: at(0), limit: 500 })
+        .then((rows) => rows.some((found) => found.id === id));
+    expect(await stranded('2026-06-05T23:00:00.000Z')).toBe(false);
+    expect(await stranded('2026-06-06T05:01:00.000Z')).toBe(true);
+    await store.finish(tx(), { id: id as Id, status: 'skipped', reason: 'disabled', at: END });
+  });
+
+  it('holds nothing decided outside the window', async () => {
+    const [id] = await decide({
+      taskId: ownedTaskId,
+      causeKey: 'event:quiet-outside',
+      createdAt: '2026-06-05T12:00:00.000Z' as IsoDateTime,
+    });
+    const row = await client.query<{ held_until: Date | null }>(
+      'select held_until from personal_notifications where id = $1',
+      [id],
+    );
+    expect(row.rows[0]?.held_until).toBeNull();
+    await store.finish(tx(), { id: id as Id, status: 'skipped', reason: 'disabled', at: END });
+  });
+
+  it('re-holds a pending row, and never an ended one', async () => {
+    const [id] = await decide({
+      taskId: ownedTaskId,
+      causeKey: 'event:quiet-rehold',
+      createdAt: INSIDE,
+    });
+    const later = '2026-06-06T07:00:00.000Z' as IsoDateTime;
+    expect(await store.holdUntil(tx(), { id: id as Id, heldUntil: later })).toBe(true);
+    expect((await store.load(tx(), id as Id))?.heldUntil).toBe(later);
+    await store.finish(tx(), { id: id as Id, status: 'delivered', reason: null, at: later });
+    expect(await store.holdUntil(tx(), { id: id as Id, heldUntil: END })).toBe(false);
+    expect((await store.load(tx(), id as Id))?.heldUntil).toBe(later);
+    await client.query('delete from notification_quiet_hours where user_id = $1', [owner]);
   });
 });

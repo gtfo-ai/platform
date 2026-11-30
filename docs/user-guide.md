@@ -2259,6 +2259,17 @@ administrator; anybody else who opens one of their addresses lands where *Settin
   even if you cannot see its project on the board. A message is plain text: the ticket key and
   title quoted, what it needs, and one link, to the task's page. With no channel set up, the section
   says so, and you are told on the board only.
+  **Quiet hours**, below the table, is one daily window — **From** and **Until** (it may cross
+  midnight: 22:00 to 07:00 is a night) and a **Time zone**, your own or, left empty, the
+  organisation's (the section names it). Inside the window nothing is sent to you: every message —
+  an escalation too, no kind skips the window — is **held** and sent on its own when the window
+  ends; nothing is dropped and nothing is folded into a digest. If what a held message was about
+  is over by then (the question was answered, the task left QA), it is not sent at all. If you move
+  the window while a message is held and it would now be sent inside it, it waits once more for the
+  new end; move it again and it is sent anyway, so a message is never put off for ever. The section
+  lists what it holds now, each as *held until 07:00* in the window's zone. The two times may not be
+  equal, and a zone must be a real place name such as *Europe/Prague* (or *UTC*). **Remove quiet
+  hours** turns the window off; messages already held still go at the end they were given.
 - **Password** — change the password you sign in with: your **current password**, the **new
   password** (at least 12 characters) twice, and **Sign out my other sessions**, on by default —
   every other browser signed in as you is signed out, this one stays signed in. A wrong current

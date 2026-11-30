@@ -13,6 +13,7 @@ const USER = '00000000-0000-4000-8000-0000000031a1' as Id;
 const CHANNEL = '00000000-0000-4000-8000-0000000031c1' as Id;
 const TASK = '00000000-0000-4000-8000-0000000031b1' as Id;
 const AT = '2026-06-05T16:00:00.000Z' as IsoDateTime;
+const HELD = '2026-06-06T05:00:00.000Z' as IsoDateTime;
 
 /** A client that answers each statement with the next scripted answer and records what it got. */
 const recording = (answers: { rows?: unknown[]; rowCount?: number }[]) => {
@@ -59,6 +60,7 @@ describe('PostgresPersonalNotificationStore (S-31.5)', () => {
           notificationClass: 'escalation',
           causeKey: 'event:7',
           createdAt: AT,
+          heldUntil: HELD,
         },
       ]),
     ).toEqual(['n1']);
@@ -66,6 +68,37 @@ describe('PostgresPersonalNotificationStore (S-31.5)', () => {
     expect(sent[0]?.text).toContain(
       'on conflict (user_id, channel_id, cause_key, class) do nothing',
     );
+    // S-31.6: the quiet window's end is written with the row, as its eighth column.
+    expect(sent[0]?.text).toContain('created_at, held_until)');
+    expect(sent[0]?.values[7]).toEqual([HELD]);
+  });
+
+  it('reads a quiet window, cutting PostgreSQL’s HH:MM:SS to HH:MM (S-31.6)', async () => {
+    const { tx, sent } = recording([
+      { rows: [{ starts_at: '22:00:00', ends_at: '07:30:00', time_zone: null }] },
+      { rows: [{ starts_at: '01:00:00', ends_at: '02:00:00', time_zone: 'Europe/Prague' }] },
+      { rows: [] },
+    ]);
+    expect(await store.quietHours(tx, USER)).toEqual({
+      startsAt: '22:00',
+      endsAt: '07:30',
+      timeZone: null,
+    });
+    expect(await store.quietHours(tx, USER)).toEqual({
+      startsAt: '01:00',
+      endsAt: '02:00',
+      timeZone: 'Europe/Prague',
+    });
+    expect(await store.quietHours(tx, USER)).toBeNull();
+    expect(sent[0]?.values).toEqual([USER]);
+  });
+
+  it('re-holds only a pending row, and says whether it did (S-31.6)', async () => {
+    const { tx, sent } = recording([{ rowCount: 1 }, { rowCount: 0 }]);
+    expect(await store.holdUntil(tx, { id: 'n1' as Id, heldUntil: HELD })).toBe(true);
+    expect(await store.holdUntil(tx, { id: 'n1' as Id, heldUntil: HELD })).toBe(false);
+    expect(sent[0]?.text).toContain("status = 'pending'");
+    expect(sent[0]?.values).toEqual(['n1', HELD]);
   });
 
   it('loads a row, and answers null for none', async () => {

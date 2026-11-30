@@ -87,6 +87,7 @@ import {
   notificationChannelsResponseSchema,
   notificationChannelWriteResponseSchema,
   notificationPreferencesResponseSchema,
+  notificationQuietHoursResponseSchema,
   orgAuditResponseSchema,
   orgModelsResponseSchema,
   orgSettingsResponseSchema,
@@ -111,6 +112,7 @@ import {
   projectsResponseSchema,
   putBudgetsRequestSchema,
   putNotificationPreferencesRequestSchema,
+  putNotificationQuietHoursRequestSchema,
   putProjectBindingsRequestSchema,
   putProjectExecutionRequestSchema,
   putProjectExecutionResponseSchema,
@@ -260,6 +262,12 @@ export interface Endpoints {
   readonly testMyNotifications: () => Promise<
     z.output<typeof personalNotificationTestResponseSchema>
   >;
+  /** `GET /api/me/notification-quiet-hours` — the caller's quiet window and what it holds (S-31.6). */
+  readonly myQuietHours: () => Promise<z.output<typeof notificationQuietHoursResponseSchema>>;
+  /** `PUT /api/me/notification-quiet-hours` — sets the window, or `null` removes it (S-31.6). */
+  readonly setMyQuietHours: (
+    body: z.input<typeof putNotificationQuietHoursRequestSchema>,
+  ) => Promise<z.output<typeof notificationQuietHoursResponseSchema>>;
   /**
    * `GET /api/org/identities` — who each provider account is (WP-31's route, WP-43's screen). The
    * list is what turns a click in Slack or a comment in Jira from `unmapped_identity` into a person.
@@ -964,6 +972,16 @@ export const createEndpoints = (client: ApiClient): Endpoints => {
     testMyNotifications: () =>
       client.command('/api/me/notifications/test', {
         schema: personalNotificationTestResponseSchema,
+      }),
+    myQuietHours: () =>
+      client.get('/api/me/notification-quiet-hours', {
+        schema: notificationQuietHoursResponseSchema,
+      }),
+    setMyQuietHours: (body) =>
+      client.command('/api/me/notification-quiet-hours', {
+        method: 'PUT',
+        schema: notificationQuietHoursResponseSchema,
+        body: putNotificationQuietHoursRequestSchema.parse(body),
       }),
     orgIdentities: () => client.get('/api/org/identities', { schema: identityMappingListSchema }),
     identityCandidates: () =>

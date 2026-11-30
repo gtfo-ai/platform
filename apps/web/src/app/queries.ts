@@ -1202,6 +1202,29 @@ export const useMyNotificationCommands = () => {
   };
 };
 
+/** The caller's quiet window and the messages it holds now (S-31.6). */
+export const useMyQuietHours = () => {
+  const { endpoints } = useServices();
+  return useQuery({
+    queryKey: [...queryKeys.myQuietHours],
+    queryFn: () => endpoints.myQuietHours(),
+    retry: false,
+  });
+};
+
+/** Setting or removing the caller's quiet window (S-31.6). */
+export const useSetMyQuietHours = () => {
+  const { endpoints } = useServices();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Parameters<typeof endpoints.setMyQuietHours>[0]) =>
+      endpoints.setMyQuietHours(body),
+    onSuccess: (answer) => {
+      queryClient.setQueryData([...queryKeys.myQuietHours], answer);
+    },
+  });
+};
+
 export const useIntegrations = () => {
   const { endpoints } = useServices();
   return useQuery({

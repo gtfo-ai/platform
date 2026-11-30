@@ -27,6 +27,7 @@ import type {
   PersonalPreferenceRow,
   PersonalRecipient,
   StoredPersonalNotification,
+  StoredQuietHours,
 } from '../notify/personal-ports.js';
 import { IntegrationError } from '../ports/integrations/common.js';
 import type {
@@ -54,8 +55,10 @@ export interface MemoryPersonalNotificationStore extends PersonalNotificationSto
     readonly channelId: Id;
     readonly address: string;
   }): void;
-  /** Sets a row's `held_until`, as S-31.6's decision will. */
+  /** Sets a row's `held_until` directly, whatever its status — a test's own setup. */
   hold(id: Id, until: IsoDateTime): void;
+  /** Sets (or, with `null`, clears) a person's quiet window — what the settings route stores. */
+  setQuietHours(userId: Id, window: StoredQuietHours | null): void;
 }
 
 export const createMemoryPersonalNotificationStore = (): MemoryPersonalNotificationStore => {
@@ -64,6 +67,7 @@ export const createMemoryPersonalNotificationStore = (): MemoryPersonalNotificat
   const preferences = new Map<string, PersonalPreferenceRow & { readonly userId: Id }>();
   const addresses = new Map<string, { address: string; status: 'linked' | 'unreachable' }>();
   const rows: (StoredPersonalNotification & { finishedAt: IsoDateTime | null })[] = [];
+  const quiet = new Map<Id, StoredQuietHours>();
   const keys = new Set<string>();
 
   const keyOf = (row: NewPersonalNotification) =>
@@ -107,6 +111,22 @@ export const createMemoryPersonalNotificationStore = (): MemoryPersonalNotificat
       });
     },
     hold: (id, until) => replace(id, { heldUntil: until }),
+    setQuietHours: (userId, window) => {
+      if (window === null) {
+        quiet.delete(userId);
+      } else {
+        quiet.set(userId, window);
+      }
+    },
+    quietHours: async (_tx, userId) => quiet.get(userId) ?? null,
+    holdUntil: async (_tx, input) => {
+      const row = find(input.id);
+      if (row === undefined || row.status !== 'pending') {
+        return false;
+      }
+      replace(input.id, { heldUntil: input.heldUntil });
+      return true;
+    },
 
     liveChannels: async () =>
       [...channels.values()]
@@ -136,7 +156,6 @@ export const createMemoryPersonalNotificationStore = (): MemoryPersonalNotificat
           ...entry,
           status: 'pending',
           reason: null,
-          heldUntil: null,
           recoveryAttemptedAt: null,
           finishedAt: null,
         });

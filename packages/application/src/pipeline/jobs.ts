@@ -698,6 +698,11 @@ export interface PersonalNotificationData {
   /** A reminder's question or approval, so the send re-checks that one (absent on a recovery). */
   readonly reminder_of?: string;
   readonly reminder_aggregate?: 'question' | 'approval';
+  /**
+   * S-31.6: this wake-up is the one re-hold the send made when the person's quiet window moved over
+   * the row; a wake-up that carries it sends even inside the window (TD-039 amendment B).
+   */
+  readonly re_held?: true;
   readonly [key: string]: unknown;
 }
 

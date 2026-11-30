@@ -8,10 +8,12 @@ import {
   formatDate,
   formatDateTime,
   formatTime,
+  formatTimeOfDay,
   formatTimeWithSeconds,
   formatWeekdayDate,
   sameDay,
   setClock,
+  timeZoneNames,
 } from './time.js';
 
 const AFTERNOON = '2026-11-19T15:05:09.000Z';
@@ -91,5 +93,23 @@ describe('the worker page’s log line', () => {
     expect(logLineWords(line)).toBe(`${formatTimeWithSeconds(AFTERNOON)}  claimed a run`);
     expect(logLineWords(line)).toMatch(/^\d{2}:\d{2}:09 {2}claimed a run$/);
     expect(logLineWords('plain text')).toBe('plain text');
+  });
+});
+
+describe('a stored time of day (S-31.6, a quiet window)', () => {
+  it('writes HH:MM in the clock in force, never moved by a zone', () => {
+    expect(formatTimeOfDay('07:00', { clock: '24h' })).toBe('07:00');
+    expect(formatTimeOfDay('22:30', { clock: '24h' })).toBe('22:30');
+    expect(formatTimeOfDay('22:30', { clock: '12h' })).toBe('10:30 PM');
+    expect(formatTimeOfDay('00:05', { clock: '12h' })).toBe('12:05 AM');
+  });
+
+  it('shows a value that is not HH:MM as it came', () => {
+    expect(formatTimeOfDay('7:00')).toBe('7:00');
+    expect(formatTimeOfDay('')).toBe('');
+  });
+
+  it('lists the zones the browser knows', () => {
+    expect(timeZoneNames()).toContain('Europe/Prague');
   });
 });

@@ -28,6 +28,18 @@
  *     channel addresses a person by (`capabilities().recipientKind`), never by its provider id, so
  *     a provider slice adds no branch here.
  *
+ * ## Quiet hours at send — re-held once, then sent (TD-039 amendment B, S-31.6)
+ *
+ * After the re-checks 2–5 pass (so a question answered overnight is `no_longer_waiting` and never
+ * held again), the person's **current** window is read. If the send now falls inside it — the
+ * person moved the window after the decision, or set one — the row records the window's new end
+ * (`holdUntil`) and, after that transaction commits, one `notify_personal` is enqueued with
+ * `startAfter` = that end and the mark `re_held`. A wake-up that carries the mark **sends anyway**,
+ * and so does one on a row the recovery pass has re-enqueued (`recovery_attempted_at` set — the
+ * recovery's job carries nothing but the row id): a message is re-held at most once by its own
+ * job and never by the recovery's, so moving the window cannot postpone it indefinitely. A lost
+ * re-hold wake-up is the recovery pass's, measured from the new `held_until`.
+ *
  * ## Ending it, and the retry policy it lives under
  *
  * `pipeline.outbound` retries a provider outage for about five hours (`PROVIDER_JOB_RETRY`). A
@@ -60,7 +72,7 @@ import type { PipelineStore, StoredTask } from '../pipeline/store.js';
 import type { SecretRedactor } from '../ports/integrations/audit.js';
 import { IntegrationError } from '../ports/integrations/common.js';
 import { PERMANENT_FAILURE_TRIES } from '../ports/job-queues.js';
-import type { JobContext } from '../ports/jobs.js';
+import type { JobContext, Jobs } from '../ports/jobs.js';
 import { isLastTry } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
 import { silentLogger } from '../ports/logger.js';
@@ -69,13 +81,14 @@ import type { UnitOfWork } from '../ports/unit-of-work.js';
 import { taskPageUrl } from './approval-text.js';
 import { APPROVAL_DETAIL } from './handlers.js';
 import { reachPerson, sendPersonalMessage } from './personal-channel.js';
-import { eventPositionOf } from './personal-decide.js';
+import { enqueuePersonalNotification, eventPositionOf } from './personal-decide.js';
 import type {
   PersonalNotificationOptions,
   PersonalNotificationReason,
   StoredPersonalNotification,
 } from './personal-ports.js';
 import { renderPersonalNotification } from './personal-render.js';
+import { heldUntilForStoredWindow } from './quiet-hours.js';
 import { isStillWaiting } from './waiting.js';
 
 export interface PersonalDutyOptions {
@@ -86,6 +99,10 @@ export interface PersonalDutyOptions {
   readonly clock: { now(): string };
   /** `APP_BASE_URL` — the one link a message carries. */
   readonly baseUrl: string;
+  /** The organisation's IANA zone (`TZ`, Q38): a quiet window with no zone of its own (S-31.6). */
+  readonly timezone: string;
+  /** Where a re-held row's one wake-up is enqueued, after its transaction commits (S-31.6). */
+  readonly jobs: Jobs;
   readonly logger?: Logger;
 }
 
@@ -178,6 +195,7 @@ export const stillWaitingFor = async (
 type Checked =
   | { readonly kind: 'stop'; readonly why: string }
   | { readonly kind: 'skip'; readonly reason: PersonalNotificationReason }
+  | { readonly kind: 'held'; readonly heldUntil: IsoDateTime }
   | {
       readonly kind: 'send';
       readonly stored: StoredTask;
@@ -274,12 +292,35 @@ export const runPersonalNotification = async (
       facts,
       reminderOf,
     });
-    return waiting
-      ? { kind: 'send', stored, provider }
-      : { kind: 'skip', reason: 'no_longer_waiting' };
+    if (!waiting) {
+      return { kind: 'skip', reason: 'no_longer_waiting' };
+    }
+    // Quiet hours, re-read at send (S-31.6): re-held once by its own job, never by the recovery's.
+    const window = await personal.store.quietHours(tx, row.userId);
+    const held = heldUntilForStoredWindow(window, options.timezone, now);
+    if (held.heldUntil !== null) {
+      if (data.re_held !== true && row.recoveryAttemptedAt === null) {
+        return (await personal.store.holdUntil(tx, { id, heldUntil: held.heldUntil }))
+          ? { kind: 'held', heldUntil: held.heldUntil }
+          : { kind: 'stop', why: 'the row ended while it was being re-held' };
+      }
+      logger.info(
+        { notification_id: id, task_id: row.taskId, held_until: held.heldUntil },
+        'notify_personal: inside the quiet window again, but this message was already re-held once (or recovered), so it is sent',
+      );
+    }
+    return { kind: 'send', stored, provider };
   });
   if (checked.kind === 'stop') {
     logger.debug({ notification_id: id }, `notify_personal: ${checked.why}`);
+    return;
+  }
+  if (checked.kind === 'held') {
+    await enqueuePersonalNotification(options.jobs, { ...data, re_held: true }, checked.heldUntil);
+    logger.info(
+      { notification_id: id, task_id: row.taskId, held_until: checked.heldUntil },
+      'notify_personal: the person’s quiet window moved over this message, so it is held once more until the window ends',
+    );
     return;
   }
   if (checked.kind === 'skip') {

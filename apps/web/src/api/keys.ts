@@ -61,6 +61,8 @@ export const queryKeys = {
   myTaskLimit: ['me', 'task-limit'] as const,
   /** S-31.5: the caller's own notification matrix and channel states. */
   myNotificationPreferences: ['me', 'notification-preferences'] as const,
+  /** S-31.6: the caller's quiet window and the messages it holds now. */
+  myQuietHours: ['me', 'notification-quiet-hours'] as const,
   orgTaskLimits: ['org', 'task-limits'] as const,
   /**
    * WP-41. Keyed by the filters, because a range and a bucket are two different answers rather than

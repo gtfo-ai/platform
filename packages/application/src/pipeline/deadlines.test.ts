@@ -2583,7 +2583,7 @@ describe('personal notifications to the task’s owner (S-31.5)', () => {
     });
   };
 
-  const handlerOf = (harness: PipelineHarness) =>
+  const handlerOf = (harness: PipelineHarness, timezone = 'UTC') =>
     personalNotifyHandler({
       personalNotifications: harness.personal,
       store: harness.store,
@@ -2591,6 +2591,7 @@ describe('personal notifications to the task’s owner (S-31.5)', () => {
       jobs: harness.jobs,
       ids: harness.ids,
       clock: harness.clock,
+      timezone,
     });
 
   /**
@@ -2636,6 +2637,8 @@ describe('personal notifications to the task’s owner (S-31.5)', () => {
     personalNotifications: harness.personal,
     clock: harness.clock,
     baseUrl: 'https://agentic.example.test',
+    timezone: 'UTC',
+    jobs: harness.jobs,
   });
 
   it('tells the owner of a question once, and a redelivered event writes nothing new', async () => {
@@ -3059,6 +3062,232 @@ describe('personal notifications to the task’s owner (S-31.5)', () => {
       reason: 'disabled',
     });
     expect(harness.personal.channels.delivered).toHaveLength(0);
+  });
+
+  /**
+   * **Quiet hours** (S-31.6, TD-039 amendment B): a question asked at Friday 16:00Z, decided inside
+   * the owner's 15:00–17:00 window, is held to 17:00 and its wake-up starts then; a window moved
+   * over it re-holds it once, and a second move sends it anyway; an answer meanwhile sends nothing.
+   */
+  const personalJobs = (harness: PipelineHarness) =>
+    harness.jobs.history.filter(
+      (request) => (request.data as { duty?: string }).duty === 'notify_personal',
+    );
+  const FRIDAY_1700 = '2026-06-05T17:00:00.000Z';
+  const FRIDAY_1800 = '2026-06-05T18:00:00.000Z';
+
+  it('holds a message decided inside the owner’s window to its end, and sends it then', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '15:00',
+      endsAt: '17:00',
+      timeZone: null,
+    });
+    const before = personalJobs(harness).length;
+    await commit(harness, await decide(harness, 'task.question.asked'));
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'pending',
+      heldUntil: FRIDAY_1700,
+    });
+    const [job] = personalJobs(harness).slice(before);
+    expect(job?.startAfter?.toISOString(), 'the wake-up starts at the window’s end').toBe(
+      FRIDAY_1700,
+    );
+    expect(harness.personal.channels.delivered).toHaveLength(0);
+    moveTo(harness, FRIDAY_1700);
+    await harness.drain();
+    expect(harness.personal.store.rows[0]?.status).toBe('delivered');
+    expect(harness.personal.channels.delivered).toHaveLength(1);
+  });
+
+  it('reads a window with no zone of its own in the organisation’s', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    // 16:00Z is 18:00 in Prague: inside 17:30–19:00 read there, outside it read in UTC.
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '17:30',
+      endsAt: '19:00',
+      timeZone: null,
+    });
+    const stored = harness.memory.log.filter((row) => row.event.type === 'task.question.asked');
+    const row = stored.at(-1) as NonNullable<(typeof stored)[number]>;
+    await handlerOf(harness, 'Europe/Prague').handle({
+      scope: { tx: {} } as never,
+      event: row,
+      emit: async () => [],
+      stop: () => {},
+      afterCommit: () => {},
+    });
+    expect(harness.personal.store.rows[0]?.heldUntil).toBe(FRIDAY_1700);
+    await own(harness, SOMEBODY_ELSE, OWNER);
+    harness.personal.store.setQuietHours(SOMEBODY_ELSE, {
+      startsAt: '17:30',
+      endsAt: '19:00',
+      timeZone: null,
+    });
+    await decide(harness, 'task.question.asked');
+    expect(harness.personal.store.rows[1]?.heldUntil, 'the same window read in UTC').toBeNull();
+  });
+
+  it('re-holds once when the window moved over a held message, and sends on the second move', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '15:00',
+      endsAt: '17:00',
+      timeZone: 'UTC',
+    });
+    const before = personalJobs(harness).length;
+    await commit(harness, await decide(harness, 'task.question.asked'));
+    // The owner moves the window's end to 18:00 while the message is held.
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '15:00',
+      endsAt: '18:00',
+      timeZone: 'UTC',
+    });
+    moveTo(harness, FRIDAY_1700);
+    await harness.drain();
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'pending',
+      heldUntil: FRIDAY_1800,
+    });
+    expect(harness.personal.channels.delivered).toHaveLength(0);
+    const jobs = personalJobs(harness).slice(before);
+    expect(jobs.map((job) => job.startAfter?.toISOString())).toEqual([FRIDAY_1700, FRIDAY_1800]);
+    expect((jobs[1]?.data as { re_held?: boolean } | undefined)?.re_held).toBe(true);
+    // …and moves it again: the message was re-held once, so it is sent at 18:00 anyway.
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '15:00',
+      endsAt: '20:00',
+      timeZone: 'UTC',
+    });
+    moveTo(harness, FRIDAY_1800);
+    await harness.drain();
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'delivered',
+      heldUntil: FRIDAY_1800,
+    });
+    expect(harness.personal.channels.delivered).toHaveLength(1);
+    expect(personalJobs(harness).slice(before), 'no third wake-up').toHaveLength(2);
+  });
+
+  it('holds a message decided outside any window when the owner sets one before it is sent', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    await decide(harness, 'task.question.asked');
+    const [row] = harness.personal.store.rows;
+    expect(row?.heldUntil).toBeNull();
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '15:00',
+      endsAt: '17:00',
+      timeZone: 'UTC',
+    });
+    const data = {
+      duty: 'notify_personal' as const,
+      notification_id: row?.id as string,
+      task_id: row?.taskId as string,
+    };
+    await runPersonalNotification(dutyOptions(harness), data, {});
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'pending',
+      heldUntil: FRIDAY_1700,
+    });
+    // The re-hold's own wake-up, inside a window moved again, sends.
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '15:00',
+      endsAt: '18:00',
+      timeZone: 'UTC',
+    });
+    moveTo(harness, FRIDAY_1700);
+    await runPersonalNotification(dutyOptions(harness), { ...data, re_held: true }, {});
+    expect(harness.personal.store.rows[0]?.status).toBe('delivered');
+  });
+
+  it('never re-holds a row the recovery pass re-enqueued: its wake-up carries only the row', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    await decide(harness, 'task.question.asked');
+    const [row] = harness.personal.store.rows;
+    expect(
+      await harness.personal.store.markRecoveryAttempt({} as never, {
+        id: row?.id as Id,
+        at: FRIDAY_1600 as IsoDateTime,
+      }),
+    ).toBe(true);
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '15:00',
+      endsAt: '17:00',
+      timeZone: 'UTC',
+    });
+    await runPersonalNotification(
+      dutyOptions(harness),
+      {
+        duty: 'notify_personal',
+        notification_id: row?.id as string,
+        task_id: row?.taskId as string,
+      },
+      {},
+    );
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'delivered',
+      heldUntil: null,
+    });
+  });
+
+  it('sends nothing for a question answered while its message was held, and never re-holds it', async () => {
+    const { harness, question } = await askedOnFriday();
+    harness.script('refinement', completedRun(REFINED_SPEC));
+    seed(harness);
+    await own(harness, OWNER);
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '15:00',
+      endsAt: '17:00',
+      timeZone: 'UTC',
+    });
+    const before = personalJobs(harness).length;
+    await commit(harness, await decide(harness, 'task.question.asked'));
+    await answerTaskQuestion(harness.commands, {
+      questionId: question.id,
+      answer: 'EUR',
+      userId: USER,
+      role: 'member',
+      channel: 'ticket',
+    });
+    // The window moved too: an answered question is skipped before the window is read.
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '15:00',
+      endsAt: '18:00',
+      timeZone: 'UTC',
+    });
+    moveTo(harness, FRIDAY_1700);
+    await harness.drain();
+    const questionRow = harness.personal.store.rows.find(
+      (row) => row.notificationClass === 'question',
+    );
+    expect(questionRow).toMatchObject({
+      status: 'skipped',
+      reason: 'no_longer_waiting',
+      heldUntil: FRIDAY_1700,
+    });
+    expect(
+      personalJobs(harness)
+        .slice(before)
+        .filter(
+          (job) => (job.data as { notification_id?: string }).notification_id === questionRow?.id,
+        ),
+      'one wake-up: nothing re-held, nothing dropped into a digest',
+    ).toHaveLength(1);
+    expect(
+      harness.personal.channels.delivered.filter((message) =>
+        message.subject.endsWith('has a question for you'),
+      ),
+    ).toHaveLength(0);
   });
 
   it('sends a shadow task’s message as the executor’s would_have, reaching nobody', async () => {

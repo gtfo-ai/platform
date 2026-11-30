@@ -29,10 +29,17 @@
  * one channel's outage never delays another. A crash between the commit and the enqueue loses no
  * row: the recovery pass's `personal_notification` row finds it (`recovery/personal-notification.ts`).
  *
+ * **Quiet hours** (S-31.6, TD-039 amendment B): when the decision's moment falls inside the
+ * person's window — read in their own zone, or the organisation's (`TZ`) when they set none — every
+ * row gets `held_until` = the window's next end (`quiet-hours.ts`), **whatever the class**
+ * (`escalation` included), and its `notify_personal` job is enqueued with `startAfter = held_until`.
+ * A stored window that can no longer be read (a zone this runtime's ICU dropped) never throws here —
+ * a throw in the cause's transaction would dead-letter the event and escalate the task over a
+ * notification — it falls back to the organisation's zone, or holds nothing, and logs.
+ *
  * **What the decision does not ask**: whether the person can see the project (BD-035's 2026-11-30
- * amendment: owning the task is the grant), whether they have an address on the channel (the send
- * asks, and records `skipped` with the reason, so the person's settings can say why), and quiet
- * hours (S-31.6 — `held_until` stays null here and the send already leaves a held row alone).
+ * amendment: owning the task is the grant), and whether they have an address on the channel (the
+ * send asks, and records `skipped` with the reason, so the person's settings can say why).
  *
  * **Every other event is never personal** (the amendment's item 1): started, returned, completed,
  * cancelled, budget and maintenance messages. In particular this is not `decideNotification`: that
@@ -47,8 +54,11 @@ import type { ProjectSettingsPort } from '../pipeline/settings.js';
 import type { PipelineStore } from '../pipeline/store.js';
 import type { Jobs } from '../ports/jobs.js';
 import { JOB_QUEUES } from '../ports/jobs.js';
+import type { Logger } from '../ports/logger.js';
+import { silentLogger } from '../ports/logger.js';
 import type { Transaction } from '../ports/transaction.js';
 import type { NewPersonalNotification, PersonalNotificationOptions } from './personal-ports.js';
+import { heldUntilForStoredWindow } from './quiet-hours.js';
 
 /** TD-005's notify band; technical/02 puts the personal consumer beside the chat one at 220. */
 export const PERSONAL_NOTIFY_PRIORITY = 220;
@@ -99,9 +109,16 @@ export const eventPositionOf = (causeKey: string): number | null => {
   return match === null ? null : Number(match[1]);
 };
 
+/** One row the decision inserted, and until when the person's quiet window holds it. */
+export interface DecidedPersonalNotification {
+  readonly id: Id;
+  /** `startAfter` for its `notify_personal` job; `null` sends now. */
+  readonly heldUntil: IsoDateTime | null;
+}
+
 /**
- * Decides, inside the caller's transaction, and answers the ids **this call** inserted. Nothing is
- * enqueued here: the caller does that after its commit.
+ * Decides, inside the caller's transaction, and answers the rows **this call** inserted. Nothing is
+ * enqueued here: the caller does that after its commit, each with `startAfter = heldUntil`.
  */
 export const decidePersonalNotifications = async (
   options: {
@@ -109,10 +126,13 @@ export const decidePersonalNotifications = async (
     readonly store: Pick<PipelineStore, 'tasks'>;
     readonly ids: { next(): Id };
     readonly clock: { now(): string };
+    /** The organisation's IANA zone (`TZ`, Q38) — a quiet window with no zone of its own is read in it. */
+    readonly timezone: string;
+    readonly logger?: Logger;
   },
   tx: Transaction,
   cause: PersonalCause,
-): Promise<readonly Id[]> => {
+): Promise<readonly DecidedPersonalNotification[]> => {
   const ownership = await options.store.tasks.ownership(tx, cause.taskId);
   const owner = ownership.ownerUserId;
   if (owner === null || owner === cause.actorUserId) {
@@ -130,6 +150,14 @@ export const decidePersonalNotifications = async (
       .map((row) => row.provider),
   );
   const at = options.clock.now() as IsoDateTime;
+  const window = await personal.quietHours(tx, owner);
+  const held = heldUntilForStoredWindow(window, options.timezone, at);
+  if (held.fellBack) {
+    (options.logger ?? silentLogger).warn(
+      { user_id: owner, task_id: cause.taskId, time_zone: window?.timeZone ?? null },
+      'notify.personal: the person’s quiet window could not be read as stored, so the organisation’s zone was used (or nothing was held)',
+    );
+  }
   const rows: NewPersonalNotification[] = channels
     .filter((channel) => !off.has(channel.provider))
     .map((channel) => ({
@@ -140,8 +168,13 @@ export const decidePersonalNotifications = async (
       notificationClass: cause.notificationClass,
       causeKey: cause.causeKey,
       createdAt: at,
+      heldUntil: held.heldUntil,
     }));
-  return rows.length === 0 ? [] : personal.record(tx, rows);
+  if (rows.length === 0) {
+    return [];
+  }
+  const inserted = await personal.record(tx, rows);
+  return inserted.map((id) => ({ id, heldUntil: held.heldUntil }));
 };
 
 /** The user an event's envelope names as its actor, or `null` for the platform or a provider. */
@@ -199,6 +232,9 @@ export interface PersonalNotifyHandlerOptions {
   readonly jobs: Jobs;
   readonly ids: { next(): Id };
   readonly clock: { now(): string };
+  /** The organisation's IANA zone (`TZ`, Q38), for a quiet window that names none (S-31.6). */
+  readonly timezone: string;
+  readonly logger?: Logger;
 }
 
 /** `notify.personal` — decides in the event's transaction, enqueues after its commit. */
@@ -233,12 +269,12 @@ export const personalNotifyHandler = (options: PersonalNotifyHandlerOptions): Ev
       return;
     }
     context.afterCommit(async () => {
-      for (const id of inserted) {
-        await enqueuePersonalNotification(options.jobs, {
-          duty: 'notify_personal',
-          notification_id: id,
-          task_id: raised.taskId,
-        });
+      for (const row of inserted) {
+        await enqueuePersonalNotification(
+          options.jobs,
+          { duty: 'notify_personal', notification_id: row.id, task_id: raised.taskId },
+          row.heldUntil,
+        );
       }
     });
   },

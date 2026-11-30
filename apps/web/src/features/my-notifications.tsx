@@ -9,17 +9,31 @@
  * nothing, and the matrix alone would read as if it did. *Send test* sends one message to you on
  * each channel you have any class on for, and says per channel what happened.
  *
+ * **Quiet hours** (S-31.6, TD-039 amendment B): one daily window, in your own zone or the
+ * organisation's, inside which every message of yours — escalations too — is held and sent when it
+ * ends, never dropped and never folded into a digest. The section shows the window and its zone,
+ * and each message it holds now as *held until HH:MM*, the time written in the window's zone through
+ * `ui/time.ts`.
+ *
  * Everything shown is platform text except a failed test's one line, which is the provider's,
- * redacted on the server and rendered as text (BD-022).
+ * redacted on the server and rendered as text (BD-022), and a held message's ticket key, rendered as
+ * text.
  */
 import type {
   NotificationPreferencesResponse,
+  NotificationQuietHoursResponse,
   PersonalChannelState,
   PersonalNotificationClass,
 } from '@platform/contracts';
-import type { ReactElement } from 'react';
-import { useMyNotificationCommands, useMyNotificationPreferences } from '../app/queries.js';
-import { Badge, Button, Card, EmptyState, ErrorNotice, Loading } from '../ui/kit.js';
+import { type ReactElement, useId, useState } from 'react';
+import {
+  useMyNotificationCommands,
+  useMyNotificationPreferences,
+  useMyQuietHours,
+  useSetMyQuietHours,
+} from '../app/queries.js';
+import { Badge, Button, Card, EmptyState, ErrorNotice, Field, Loading } from '../ui/kit.js';
+import { formatTime, formatTimeOfDay, timeZoneNames } from '../ui/time.js';
 import { UntrustedText } from '../ui/untrusted.js';
 
 export const MY_NOTIFICATION_WORDS = {
@@ -127,7 +141,163 @@ const enabledIn = (
   view.preferences.find((cell) => cell.class === notificationClass && cell.provider === provider)
     ?.enabled ?? true;
 
-export const MyNotifications = (): ReactElement => {
+export const MyNotifications = (): ReactElement => (
+  <div className="flex flex-col gap-6">
+    <NotificationMatrix />
+    <QuietHours />
+  </div>
+);
+
+export const QUIET_HOURS_WORDS = {
+  title: 'Quiet hours',
+  intro:
+    'Inside this window nothing is sent to you. Every message, an escalation too, is held and sent when the window ends. Nothing is dropped.',
+  none: 'You have no quiet hours: messages are sent when they happen.',
+  from: 'From',
+  until: 'Until',
+  zone: 'Time zone',
+  zoneHint: 'Leave empty for the organisation’s zone.',
+  save: 'Save quiet hours',
+  saving: 'Saving…',
+  remove: 'Remove quiet hours',
+  saveFailed: 'Your quiet hours were not saved.',
+  loadFailed: 'Your quiet hours could not be loaded.',
+  heldLabel: 'Held messages',
+  nothingHeld: 'Nothing is held right now.',
+  equalEnds: 'The window needs two different times.',
+} as const;
+
+/** *22:00–07:00, Europe/Prague* — or the organisation's zone, said as such. */
+export const describeWindow = (view: NotificationQuietHoursResponse): string | null => {
+  const window = view.quiet_hours;
+  if (window === null) return null;
+  const zone =
+    window.time_zone === null
+      ? `the organisation’s zone (${view.organisation_time_zone})`
+      : window.time_zone;
+  return `${formatTimeOfDay(window.starts_at)}–${formatTimeOfDay(window.ends_at)}, ${zone}`;
+};
+
+/** *held until 07:00* — the instant written in the zone the window is read in. */
+export const heldUntilWords = (heldUntil: string, timeZone: string): string =>
+  `held until ${formatTime(heldUntil, { timeZone })}`;
+
+const QuietHours = (): ReactElement => {
+  const view = useMyQuietHours();
+  if (view.isPending) {
+    return <Loading label="Loading your quiet hours…" />;
+  }
+  if (view.isError) {
+    return <ErrorNotice title={QUIET_HOURS_WORDS.loadFailed} error={view.error} />;
+  }
+  return <QuietHoursForm key={JSON.stringify(view.data.quiet_hours)} view={view.data} />;
+};
+
+const QuietHoursForm = ({
+  view,
+}: {
+  readonly view: NotificationQuietHoursResponse;
+}): ReactElement => {
+  const save = useSetMyQuietHours();
+  const zonesId = useId();
+  const [startsAt, setStartsAt] = useState(view.quiet_hours?.starts_at ?? '22:00');
+  const [endsAt, setEndsAt] = useState(view.quiet_hours?.ends_at ?? '07:00');
+  const [timeZone, setTimeZone] = useState(view.quiet_hours?.time_zone ?? '');
+  const described = describeWindow(view);
+  const zone = view.quiet_hours?.time_zone ?? view.organisation_time_zone;
+  const equal = startsAt === endsAt;
+  return (
+    <section aria-label={QUIET_HOURS_WORDS.title} className="flex flex-col gap-3">
+      <h3 className="text-base font-semibold">{QUIET_HOURS_WORDS.title}</h3>
+      <p className="text-sm text-fg-muted">{QUIET_HOURS_WORDS.intro}</p>
+      <Card className="flex flex-col gap-3">
+        <p className="text-sm" data-quiet-window={described === null ? 'none' : 'set'}>
+          {described ?? QUIET_HOURS_WORDS.none}
+        </p>
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (equal) return;
+            save.mutate({
+              quiet_hours: {
+                starts_at: startsAt,
+                ends_at: endsAt,
+                time_zone: timeZone.trim() === '' ? null : timeZone.trim(),
+              },
+            });
+          }}
+        >
+          <Field
+            label={QUIET_HOURS_WORDS.from}
+            type="time"
+            value={startsAt}
+            required
+            onChange={(event) => setStartsAt(event.target.value)}
+          />
+          <Field
+            label={QUIET_HOURS_WORDS.until}
+            type="time"
+            value={endsAt}
+            required
+            onChange={(event) => setEndsAt(event.target.value)}
+          />
+          <Field
+            label={QUIET_HOURS_WORDS.zone}
+            hint={`${QUIET_HOURS_WORDS.zoneHint} (${view.organisation_time_zone})`}
+            value={timeZone}
+            list={zonesId}
+            placeholder={view.organisation_time_zone}
+            onChange={(event) => setTimeZone(event.target.value)}
+          />
+          <datalist id={zonesId}>
+            {timeZoneNames().map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          <Button type="submit" disabled={save.isPending || equal}>
+            {save.isPending ? QUIET_HOURS_WORDS.saving : QUIET_HOURS_WORDS.save}
+          </Button>
+          {view.quiet_hours === null ? null : (
+            <Button
+              type="button"
+              tone="danger"
+              disabled={save.isPending}
+              onClick={() => {
+                save.mutate({ quiet_hours: null });
+              }}
+            >
+              {QUIET_HOURS_WORDS.remove}
+            </Button>
+          )}
+        </form>
+        {equal ? <p className="text-sm text-fg-muted">{QUIET_HOURS_WORDS.equalEnds}</p> : null}
+        {save.isError ? (
+          <ErrorNotice title={QUIET_HOURS_WORDS.saveFailed} error={save.error} />
+        ) : null}
+        {view.held.length === 0 ? (
+          <p className="text-sm text-fg-muted">{QUIET_HOURS_WORDS.nothingHeld}</p>
+        ) : (
+          <ul className="flex flex-col gap-1 text-sm" aria-label={QUIET_HOURS_WORDS.heldLabel}>
+            {view.held.map((held) => (
+              <li key={held.notification_id} data-held-class={held.class}>
+                <span className="font-semibold">{PERSONAL_CLASS_WORDS[held.class].label}</span>
+                {' · '}
+                <UntrustedText value={held.ticket_key} />
+                {' · '}
+                <span data-held-until={held.held_until}>
+                  {heldUntilWords(held.held_until, zone)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </section>
+  );
+};
+
+const NotificationMatrix = (): ReactElement => {
   const view = useMyNotificationPreferences();
   const commands = useMyNotificationCommands();
 

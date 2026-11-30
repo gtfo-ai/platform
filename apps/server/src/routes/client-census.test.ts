@@ -1216,13 +1216,20 @@ describe('the client’s endpoint list against the server’s router', () => {
         source: readSource(path),
       })),
     );
-    for (const path of ['/api/me/notification-preferences', '/api/me/notifications/test']) {
+    for (const path of [
+      '/api/me/notification-preferences',
+      '/api/me/notifications/test',
+      '/api/me/notification-quiet-hours',
+    ]) {
       expect(paths).toContain(path);
     }
     for (const [method, url] of [
       ['GET', '/api/me/notification-preferences'],
       ['PUT', '/api/me/notification-preferences'],
       ['POST', '/api/me/notifications/test'],
+      // S-31.6: quiet hours.
+      ['GET', '/api/me/notification-quiet-hours'],
+      ['PUT', '/api/me/notification-quiet-hours'],
     ] as const) {
       const response = await app.inject({ method, url });
       const body = response.json() as ApiErrorBody;

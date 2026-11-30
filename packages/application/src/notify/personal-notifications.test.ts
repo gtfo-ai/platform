@@ -1,6 +1,7 @@
 /**
  * Personal notifications' pure halves (S-31.5, TD-039 decision 5 and 6, amendment A): which event
- * raises which class, the `ready_to_merge` decision's merge-by rule, and what a message says.
+ * raises which class, the `ready_to_merge` decision's merge-by rule, what a message says, and
+ * (S-31.6, amendment B) that every class decided inside the owner's quiet window is held.
  *
  * The decision and the send through a pipeline are `pipeline/deadlines.test.ts`'s *personal
  * notifications to the task's owner* (they need its question and approval flows); the PostgreSQL
@@ -19,6 +20,7 @@ import {
 } from '../ports/integrations/notification.js';
 import { createMemoryPersonalNotificationStore } from '../testing/memory-personal-notifications.js';
 import {
+  decidePersonalNotifications,
   eventCauseKey,
   eventPositionOf,
   PERSONAL_NOTIFY_PRIORITY,
@@ -120,6 +122,7 @@ describe('the notify.personal handler at Ready (TD-038, TD-039 amendment A)', ()
         next: () => `00000000-0000-4000-8000-00000000f${String(++next).padStart(3, '0')}` as Id,
       },
       clock: { now: () => '2026-06-05T16:00:00.000Z' },
+      timezone: 'UTC',
     });
     expect(handler.priority).toBe(PERSONAL_NOTIFY_PRIORITY);
     await handler.handle({
@@ -158,6 +161,163 @@ describe('the notify.personal handler at Ready (TD-038, TD-039 amendment A)', ()
     const { rows, callbacks } = await run('platform');
     expect(rows).toEqual([]);
     expect(callbacks).toEqual([]);
+  });
+});
+
+/**
+ * **Quiet hours at the decision** (S-31.6 acceptance (3), TD-039 amendment B): every class decided
+ * inside the owner's window — `escalation` included, no class bypasses it — is written with
+ * `held_until` = the window's end, and the handler enqueues its wake-up with `startAfter` = that end.
+ */
+describe('the decision inside the owner’s quiet window (S-31.6)', () => {
+  const CLASSES = [
+    'escalation',
+    'question',
+    'approval',
+    'reminder',
+    'qa_waiting',
+    'ready_to_merge',
+  ] as const satisfies readonly PersonalNotificationClass[];
+  /** 23:30 in Prague (CEST); the window 22:00–07:00 there ends at 05:00Z the next morning. */
+  const NIGHT_IN_PRAGUE = '2026-06-05T21:30:00.000Z';
+  const MORNING_IN_PRAGUE = '2026-06-06T05:00:00.000Z';
+
+  const decideAt = async (
+    notificationClass: PersonalNotificationClass,
+    now: string,
+    window: { startsAt: string; endsAt: string; timeZone: string | null } | null,
+    timezone = 'UTC',
+  ) => {
+    const store = createMemoryPersonalNotificationStore();
+    store.seedChannel({ id: CHANNEL, provider: 'fake-notification' });
+    store.setQuietHours(OWNER, window);
+    let next = 0;
+    const decided = await decidePersonalNotifications(
+      {
+        personal: { store },
+        store: {
+          tasks: {
+            ownership: async () => ({
+              ownerUserId: OWNER,
+              ownerSource: 'platform',
+              ownerChangedAt: null,
+              ticketAssignee: null,
+            }),
+          } as never,
+        },
+        ids: {
+          next: () => `00000000-0000-4000-8000-00000000f${String(++next).padStart(3, '0')}` as Id,
+        },
+        clock: { now: () => now },
+        timezone,
+      },
+      {} as never,
+      { taskId: TASK, notificationClass, causeKey: 'event:9', actorUserId: null },
+    );
+    return { decided, rows: store.rows };
+  };
+
+  it.each(CLASSES)(
+    'holds %s to the window’s end, in the person’s own zone',
+    async (notificationClass) => {
+      const { decided, rows } = await decideAt(notificationClass, NIGHT_IN_PRAGUE, {
+        startsAt: '22:00',
+        endsAt: '07:00',
+        timeZone: 'Europe/Prague',
+      });
+      expect(decided).toEqual([{ id: rows[0]?.id, heldUntil: MORNING_IN_PRAGUE }]);
+      expect(rows[0]).toMatchObject({ notificationClass, heldUntil: MORNING_IN_PRAGUE });
+    },
+  );
+
+  it.each(CLASSES)(
+    'holds nothing of %s outside the window, or with no window',
+    async (notificationClass) => {
+      const outside = await decideAt(notificationClass, '2026-06-05T12:00:00.000Z', {
+        startsAt: '22:00',
+        endsAt: '07:00',
+        timeZone: 'Europe/Prague',
+      });
+      expect(outside.decided.map((row) => row.heldUntil)).toEqual([null]);
+      const none = await decideAt(notificationClass, NIGHT_IN_PRAGUE, null);
+      expect(none.rows[0]?.heldUntil).toBeNull();
+    },
+  );
+
+  it('reads a window with no zone in the organisation’s, and a zone it cannot read as that too', async () => {
+    const own = await decideAt(
+      'escalation',
+      NIGHT_IN_PRAGUE,
+      { startsAt: '22:00', endsAt: '07:00', timeZone: null },
+      'Europe/Prague',
+    );
+    expect(own.rows[0]?.heldUntil).toBe(MORNING_IN_PRAGUE);
+    // In UTC 21:30 is before 22:00: the same window, read in the organisation's zone, holds nothing.
+    const utc = await decideAt('escalation', NIGHT_IN_PRAGUE, {
+      startsAt: '22:00',
+      endsAt: '07:00',
+      timeZone: null,
+    });
+    expect(utc.rows[0]?.heldUntil).toBeNull();
+    // A stored zone this runtime no longer knows never throws inside the cause's transaction.
+    const unknown = await decideAt(
+      'escalation',
+      NIGHT_IN_PRAGUE,
+      { startsAt: '22:00', endsAt: '07:00', timeZone: 'Mars/Olympus' },
+      'Europe/Prague',
+    );
+    expect(unknown.rows[0]?.heldUntil).toBe(MORNING_IN_PRAGUE);
+  });
+
+  it('enqueues an escalation’s wake-up after the commit with startAfter = held_until', async () => {
+    const store = createMemoryPersonalNotificationStore();
+    store.seedChannel({ id: CHANNEL, provider: 'fake-notification' });
+    store.setQuietHours(OWNER, { startsAt: '22:00', endsAt: '07:00', timeZone: 'Europe/Prague' });
+    const enqueued: { data: unknown; startAfter?: Date }[] = [];
+    const callbacks: (() => Promise<void> | void)[] = [];
+    const handler = personalNotifyHandler({
+      personalNotifications: { store },
+      store: {
+        tasks: {
+          ownership: async () => ({
+            ownerUserId: OWNER,
+            ownerSource: 'platform',
+            ownerChangedAt: null,
+            ticketAssignee: null,
+          }),
+        } as never,
+      },
+      settings: staticProjectSettings((id) => defaultProjectSettings(id)),
+      jobs: {
+        enqueue: async (request: { data: unknown; startAfter?: Date }) => {
+          enqueued.push(request);
+          return 'job';
+        },
+      } as never,
+      ids: { next: () => '00000000-0000-4000-8000-00000000f001' as Id },
+      clock: { now: () => NIGHT_IN_PRAGUE },
+      timezone: 'UTC',
+    });
+    await handler.handle({
+      scope: { tx: {} },
+      event: {
+        position: 11,
+        causeEventPosition: null,
+        event: eventOf('task.escalated', { reason: 'r', blocker_brief: 'b' }),
+      },
+      emit: async () => [],
+      stop: () => {},
+      afterCommit: (callback: () => Promise<void> | void) => {
+        callbacks.push(callback);
+      },
+    } as unknown as HandlerContext);
+    expect(enqueued, 'nothing is enqueued before the commit').toEqual([]);
+    for (const callback of callbacks) {
+      await callback();
+    }
+    expect(enqueued).toHaveLength(1);
+    expect(enqueued[0]?.startAfter?.toISOString()).toBe(MORNING_IN_PRAGUE);
+    expect(store.rows[0]?.heldUntil).toBe(MORNING_IN_PRAGUE);
   });
 });
 

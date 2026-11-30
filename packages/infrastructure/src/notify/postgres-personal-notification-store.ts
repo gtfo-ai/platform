@@ -27,6 +27,7 @@ import type {
   PersonalPreferenceRow,
   PersonalRecipient,
   StoredPersonalNotification,
+  StoredQuietHours,
   StrandedPersonalNotification,
   Transaction,
 } from '@platform/application';
@@ -38,6 +39,13 @@ const sqlOf = (tx: Transaction): SqlExecutor => postgresTransaction(tx).client;
 
 const iso = (value: Date | string | null): IsoDateTime | null =>
   value === null ? null : (new Date(value).toISOString() as IsoDateTime);
+
+/**
+ * PostgreSQL's `time` arrives as `HH:MM:SS` (node-postgres leaves it a string); the window is
+ * `HH:MM` everywhere else, and `minutesOfDay` refuses the longer form — so it is cut here, the one
+ * place the column is read. Seconds are never written (the API takes `HH:MM`).
+ */
+export const timeOfDayOf = (value: string): string => value.slice(0, 5);
 
 interface PersonalRow extends Record<string, unknown> {
   id: string;
@@ -116,6 +124,7 @@ export const createPostgresPersonalNotificationStore = (): PersonalNotificationS
         entries.map((entry) => entry.notificationClass),
         entries.map((entry) => entry.causeKey),
         entries.map((entry) => entry.createdAt),
+        entries.map((entry) => entry.heldUntil),
       ],
     );
     return rows.map((row) => row.id as Id);
@@ -129,6 +138,31 @@ export const createPostgresPersonalNotificationStore = (): PersonalNotificationS
     );
     const row = rows[0];
     return row === undefined ? null : toStored(row);
+  },
+  quietHours: async (tx, userId) => {
+    const { rows } = await sqlOf(tx).query<{
+      starts_at: string;
+      ends_at: string;
+      time_zone: string | null;
+    }>('select starts_at, ends_at, time_zone from notification_quiet_hours where user_id = $1', [
+      userId,
+    ]);
+    const row = rows[0];
+    return row === undefined
+      ? null
+      : ({
+          startsAt: timeOfDayOf(row.starts_at),
+          endsAt: timeOfDayOf(row.ends_at),
+          timeZone: row.time_zone,
+        } satisfies StoredQuietHours);
+  },
+  holdUntil: async (tx, input) => {
+    const { rowCount } = await sqlOf(tx).query(
+      `update personal_notifications set held_until = $2
+        where id = $1 and status = 'pending'`,
+      [input.id, input.heldUntil],
+    );
+    return (rowCount ?? 0) > 0;
   },
   userActive: async (tx, userId) => {
     const { rows } = await sqlOf(tx).query<{ status: string }>(

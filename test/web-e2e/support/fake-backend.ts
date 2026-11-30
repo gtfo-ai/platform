@@ -1042,6 +1042,12 @@ export const createFakeBackend = async (port = 0): Promise<FakeBackend> => {
             enabled: true,
           })),
         },
+        // S-31.6: no quiet window, nothing held.
+        '/api/me/notification-quiet-hours': {
+          quiet_hours: null,
+          organisation_time_zone: 'UTC',
+          held: [],
+        },
         '/api/org/audit': fixtures.audit,
         // S-23.6: each newest entry is stamped "now", so the fleet reads as working in a browser
         // whose clock is not the fixtures' (a stale one reads as stuck, which is a different test).

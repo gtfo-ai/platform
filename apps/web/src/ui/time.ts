@@ -100,6 +100,32 @@ export const formatTime = (value: string | number, options: TimeOptions = {}): s
   }).format(at);
 };
 
+/**
+ * A wall-clock time of day as stored (`HH:MM`, a quiet window's end) written in the clock in force:
+ * *07:00* or *7:00 AM*. It is a reading, not an instant, so no zone moves it; a value that is not
+ * `HH:MM` is shown as it came.
+ */
+export const formatTimeOfDay = (
+  value: string,
+  options: Pick<TimeOptions, 'clock'> = {},
+): string => {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+  if (match === null) return value;
+  return formatTime(Date.UTC(1970, 0, 1, Number(match[1]), Number(match[2])), {
+    ...options,
+    timeZone: 'UTC',
+  });
+};
+
+/** The IANA zones this browser knows, for a zone picker's suggestions; none where it cannot say. */
+export const timeZoneNames = (): readonly string[] => {
+  try {
+    return Intl.supportedValuesOf('timeZone');
+  } catch {
+    return [];
+  }
+};
+
 /** *16:39:12* (or *4:39:12 PM*) — a log line's time; nothing when it is not an instant. */
 export const formatTimeWithSeconds = (
   value: string | number,

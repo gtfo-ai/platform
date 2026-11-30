@@ -58,6 +58,7 @@ import {
   ticketRefSchema,
   ticketStatusSchema,
   ticketSuggestionSchema,
+  timeOfDaySchema,
   unitIntervalSchema,
   urlSchema,
   usdSchema,
@@ -779,6 +780,48 @@ export const telegramLinkIssuedSchema = z.strictObject({
   /** `https://t.me/<bot>?start=<token>` — opened by the person, in their own browser. */
   url: urlSchema,
   expires_at: isoDateTimeSchema,
+// ── A person's quiet hours (BD-036's amendment item 3, TD-039 amendment B, S-31.6) ─
+
+/**
+ * A person's daily quiet window: `[starts_at, ends_at)` in `time_zone`, crossing midnight when
+ * `ends_at` is before `starts_at`. `time_zone` is an IANA name, or `null` for the organisation's
+ * zone. The response carries what is stored; the request refuses equal ends here and a zone outside
+ * the server's `Intl.supportedValuesOf('timeZone')` at the route (the list is the server's ICU, so
+ * it is checked there, never in a schema a browser also parses).
+ */
+export const quietHoursWindowSchema = z.strictObject({
+  starts_at: timeOfDaySchema,
+  ends_at: timeOfDaySchema,
+  time_zone: z.string().min(1).max(64).nullable(),
+});
+
+/** `PUT /api/me/notification-quiet-hours` — the window, or `null` to have none. */
+export const putNotificationQuietHoursRequestSchema = z.strictObject({
+  quiet_hours: quietHoursWindowSchema
+    .refine((window) => window.starts_at !== window.ends_at, {
+      message: 'a quiet window’s two ends may not be equal',
+      path: ['ends_at'],
+    })
+    .nullable(),
+});
+
+/** One of the caller's messages the window holds now, and until when. */
+export const heldPersonalNotificationSchema = z.strictObject({
+  notification_id: idSchema,
+  class: personalNotificationClassSchema,
+  task_id: idSchema,
+  ticket_key: nonEmptyStringSchema,
+  held_until: isoDateTimeSchema,
+});
+
+/**
+ * `GET`/`PUT /api/me/notification-quiet-hours` — the caller's window (or `null`), the organisation's
+ * zone a `null` `time_zone` means, and the caller's messages held now, soonest first.
+ */
+export const notificationQuietHoursResponseSchema = z.strictObject({
+  quiet_hours: quietHoursWindowSchema.nullable(),
+  organisation_time_zone: nonEmptyStringSchema,
+  held: z.array(heldPersonalNotificationSchema),
 });
 
 // ── Projects and configuration ───────────────────────────────────────────────
@@ -4747,6 +4790,12 @@ export type PersonalNotificationTestResponse = z.infer<
 export type MyNotificationAddress = z.infer<typeof myNotificationAddressSchema>;
 export type MyNotificationAddressesResponse = z.infer<typeof myNotificationAddressesResponseSchema>;
 export type TelegramLinkIssued = z.infer<typeof telegramLinkIssuedSchema>;
+export type QuietHoursWindow = z.infer<typeof quietHoursWindowSchema>;
+export type PutNotificationQuietHoursRequest = z.infer<
+  typeof putNotificationQuietHoursRequestSchema
+>;
+export type HeldPersonalNotification = z.infer<typeof heldPersonalNotificationSchema>;
+export type NotificationQuietHoursResponse = z.infer<typeof notificationQuietHoursResponseSchema>;
 export type TestIntegrationResponse = z.infer<typeof testIntegrationResponseSchema>;
 export type IntegrationProviderConfigField = z.infer<typeof integrationProviderConfigFieldSchema>;
 export type IntegrationProvider = z.infer<typeof integrationProviderSchema>;
