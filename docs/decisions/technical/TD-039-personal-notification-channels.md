@@ -76,3 +76,6 @@ At decision, a row whose moment falls inside the window gets `personal_notificat
 At send, the duty re-reads the current window. If the person moved the window and the send now falls inside it, the job re-holds itself once with a new `startAfter`, and the row records the new `held_until`. If the window moves again after that, the job **sends anyway**: it never re-holds a second time, so moving the window cannot postpone a message indefinitely. Otherwise it sends, after the usual re-checks, so a question answered overnight sends nothing (`skipped:no_longer_waiting`). Every class is held, `escalation` included.
 
 **C. Not built:** weekly digests (future scope).
+
+## Amendment 2026-11-30 — Telegram's host is a `base_url` (decision 3; the orchestrator's ruling on S-31.3, PR #214)
+The egress-host and provider-config-url censuses admit only a provider whose host comes from a URL field, so `telegram` has a `base_url`. It defaults to `https://api.telegram.org`, the shape Slack's `api_base_url` already has. Decision 3 still holds without exemption: the host must be declared in `APP_INTEGRATION_HOSTS`, and it is refused at save (`403 integration_host_not_permitted`) and at send (`IntegrationRef.host`).
