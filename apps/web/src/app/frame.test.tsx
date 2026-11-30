@@ -530,7 +530,8 @@ describe('the organisation navigation', () => {
     expect(within(nav).getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe(
       'page',
     );
-    expect(within(nav).getByRole('link', { name: 'Inbox 4' })).toBeTruthy();
+    // Awaited: since S-32.2 the count waits for the feedback read as well as the inbox's.
+    expect(await within(nav).findByRole('link', { name: 'Inbox 4' })).toBeTruthy();
     expect(within(nav).getByRole('link', { name: 'Agents 1' })).toBeTruthy();
     // Onboarding is not an entry: it is New project.
     expect(NAV.map((entry) => entry.label)).not.toContain('Onboarding');

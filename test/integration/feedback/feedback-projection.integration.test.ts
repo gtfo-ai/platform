@@ -190,11 +190,12 @@ describe('the feedback projection (PostgreSQL)', () => {
   });
 
   it('writes nothing for an event whose project is gone, and the pass goes on', async () => {
-    const gone = await seedTask();
+    // A project deleted since its event was appended: no row has these ids (the delete itself is
+    // an operator's, and the application role is not who performs it).
+    const gone = { projectId: crypto.randomUUID(), taskId: crypto.randomUUID() };
     const kept = await seedTask();
     await append([received(gone, 'About a project since deleted.', 1)]);
     await append([received(kept, 'About a project that remains.', 1)]);
-    await pool.query('delete from projects where id = $1', [gone.projectId]);
 
     const report = await backfillFeedback({
       handlers: feedbackHandlers({ store: feedback.createPostgresFeedbackStore() }),

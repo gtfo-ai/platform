@@ -34,6 +34,8 @@ export const HUMAN_ACTION_WORDS: Readonly<Record<string, string>> = {
   'task.hand_back': 'Gave it back to the agent',
   'task.ask': 'Asked the agent a question',
   'task.breakdown.decide': 'Decided on the proposed sub-tasks',
+  // S-32.2: a maintainer's mark on a piece of feedback, or its undo (`params.undo`).
+  'feedback.handled': 'Marked feedback handled, or undid the mark',
   'task.start': 'Started a task from its ticket',
   // A run.
   'run.retry': 'Re-ran the run',
