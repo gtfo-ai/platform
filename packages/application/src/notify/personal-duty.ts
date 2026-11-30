@@ -21,8 +21,9 @@
  *  5. **The condition still holds** — `no_longer_waiting`: the task is still escalated; the
  *     question still open; the approval still pending; the reminder's aggregate still waiting; for
  *     `qa_waiting` and `ready_to_merge`, the task is still at that stage, **in the same attempt**.
- *  5b. **The channel may still address people here** — `workspace_mismatch`: the port's optional
- *     `recipientScopeRefusal` (Slack DM: its stored workspace is no longer the organisation's).
+ *  5b. **The channel may still address people here** — `workspace_mismatch`: the port's
+ *     `recipientScopeRefusal` (Slack DM: its stored workspace is no longer the organisation's),
+ *     asked through `reachPerson`, which a person's own *Send test* asks too.
  *  6. **There is an address** — `email_unverified`, `no_address` or `unreachable`, by what the
  *     channel addresses a person by (`capabilities().recipientKind`), never by its provider id, so
  *     a provider slice adds no branch here.
@@ -38,12 +39,12 @@
  * task** (TD-039 decision 5): this duty is listed only in `JOB_EXHAUSTION`, and the row's status is
  * the record.
  *
- * **Residual, stated**: the recovery pass re-enqueues a row with no outcome ten minutes after its
- * moment and ends it `failed: stranded` ten minutes after that attempt
- * (`recovery/personal-notification.ts`). A row whose job is still inside its five hours of retries
- * is therefore ended by the recovery while the job keeps trying; the job then finds the row ended
- * and sends nothing (re-check 1). A provider outage longer than about twenty minutes loses that
- * message, and the row says `stranded` (BACKLOG 1691).
+ * **The recovery pass waits out the retries** (`recovery/personal-notification.ts`): it re-enqueues
+ * a row with no outcome ten minutes after its moment — a duplicate of a job still retrying sends
+ * under the same idempotency key, so the person is told at most once — and ends it `failed:
+ * stranded` only once that attempt is older than `pipeline.outbound`'s whole retry window, so an
+ * outage is ended by this duty's own last try (`retries_exhausted`), never cut short. A send that
+ * lands after a `stranded` ending replaces it with `delivered` (the store's `finish`).
  */
 import type { DomainEvent, Id, IsoDateTime, PersonalNotificationClass } from '@platform/contracts';
 import { isBefore } from '@platform/domain';
@@ -67,7 +68,7 @@ import type { Transaction } from '../ports/transaction.js';
 import type { UnitOfWork } from '../ports/unit-of-work.js';
 import { taskPageUrl } from './approval-text.js';
 import { APPROVAL_DETAIL } from './handlers.js';
-import { sendPersonalMessage } from './personal-channel.js';
+import { reachPerson, sendPersonalMessage } from './personal-channel.js';
 import { eventPositionOf } from './personal-decide.js';
 import type {
   PersonalNotificationOptions,
@@ -296,24 +297,19 @@ export const runPersonalNotification = async (
     await finish(options, row, 'skipped', 'channel_unavailable');
     return;
   }
-  // The channel's own scope re-check (S-31.4's review): a Slack DM channel whose workspace is no
-  // longer the organisation's Slack account's never messages a member id linked in the other one.
-  const scopeRefusal = (await opened.channel.recipientScopeRefusal?.()) ?? null;
-  if (scopeRefusal !== null) {
-    await finish(options, row, 'skipped', scopeRefusal);
-    logger.warn(
-      { notification_id: id, task_id: row.taskId, reason: scopeRefusal },
-      'notify_personal: the channel may not address this person any more, so nothing was sent',
-    );
-    return;
-  }
-  const recipient = await options.unitOfWork.transaction(async (scope) =>
-    personal.store.recipient(scope.tx, {
-      userId: row.userId,
-      channelId: row.channelId,
-      kind: opened.channel.capabilities().recipientKind,
-    }),
-  );
+  // The channel's own scope first (S-31.4's review: a Slack DM channel whose workspace is no
+  // longer the organisation's), then the address — one function, shared with the person's test.
+  const recipient = await reachPerson({
+    channel: opened.channel,
+    lookup: async (kind) =>
+      options.unitOfWork.transaction(async (scope) =>
+        personal.store.recipient(scope.tx, {
+          userId: row.userId,
+          channelId: row.channelId,
+          kind,
+        }),
+      ),
+  });
   if (recipient.kind === 'skip') {
     await finish(options, row, 'skipped', recipient.reason);
     logger.info(
@@ -351,7 +347,15 @@ export const runPersonalNotification = async (
         notification_id: row.id,
       },
     });
-    await finish(options, row, sent.status, null);
+    const recorded = await finish(options, row, sent.status, null);
+    if (!recorded) {
+      // Another ending got there first (a duplicate delivery of this row ended it): the person was
+      // told — or the executor replayed the first send — and the row keeps the outcome it has.
+      logger.info(
+        { notification_id: id, task_id: row.taskId, status: sent.status },
+        'notify_personal: sent, but the row was already ended by another delivery of it',
+      );
+    }
   } catch (error) {
     await endFailedSend(options, { row, error, job, logger });
   }

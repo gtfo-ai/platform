@@ -14,7 +14,11 @@
  * - **The recipient rule** the duty asks: a verified email, a linked or unreachable address.
  */
 import type { Jobs, Transaction, UnitOfWork } from '@platform/application';
-import { decidePersonalNotifications, recoverPersonalNotifications } from '@platform/application';
+import {
+  decidePersonalNotifications,
+  PERSONAL_NOTIFICATION_ENDING_AFTER_MS,
+  recoverPersonalNotifications,
+} from '@platform/application';
 import type { Id, IsoDateTime } from '@platform/contracts';
 import { SHIPPED_TEMPLATES } from '@platform/domain';
 import { notify, pipeline as pipelineAdapters } from '@platform/infrastructure';
@@ -46,7 +50,12 @@ const unitOfWork = {
 let sequence = 0;
 const ids = { next: () => crypto.randomUUID() as Id };
 
-const decide = (input: { taskId: Id; causeKey: string; createdAt: IsoDateTime }) =>
+const decide = (input: {
+  taskId: Id;
+  causeKey: string;
+  createdAt: IsoDateTime;
+  actorUserId?: Id;
+}) =>
   decidePersonalNotifications(
     { personal: { store }, store: { tasks }, ids, clock: { now: () => input.createdAt } },
     tx(),
@@ -54,7 +63,7 @@ const decide = (input: { taskId: Id; causeKey: string; createdAt: IsoDateTime })
       taskId: input.taskId,
       notificationClass: 'escalation',
       causeKey: input.causeKey,
-      actorUserId: null,
+      actorUserId: input.actorUserId ?? null,
     },
   );
 
@@ -119,6 +128,33 @@ describe('PostgresPersonalNotificationStore and the decision (S-31.5)', () => {
 
   it('writes nothing for a task nobody owns', async () => {
     expect(await decide({ taskId, causeKey: 'event:1', createdAt: at(0) })).toEqual([]);
+  });
+
+  it('writes nothing when the owner caused the event, and a row when somebody else did', async () => {
+    expect(
+      await decide({
+        taskId: ownedTaskId,
+        causeKey: 'event:50',
+        createdAt: at(0),
+        actorUserId: owner,
+      }),
+    ).toEqual([]);
+    const other = await decide({
+      taskId: ownedTaskId,
+      causeKey: 'event:50',
+      createdAt: at(0),
+      actorUserId: unverified,
+    });
+    expect(other).toHaveLength(1);
+    // Ended at once, so the recovery cases below see only their own rows.
+    expect(
+      await store.finish(tx(), {
+        id: other[0] as Id,
+        status: 'skipped',
+        reason: 'no_address',
+        at: at(0),
+      }),
+    ).toBe(true);
   });
 
   it('decides one row per live channel, once per cause, and none for a class turned off', async () => {
@@ -231,18 +267,40 @@ describe('PostgresPersonalNotificationStore and the decision (S-31.5)', () => {
       },
     ]);
     expect((await store.load(tx(), id as Id))?.recoveryAttemptedAt).toBe(at(111));
-    // The re-enqueued wake-up is lost too. Inside its own ten minutes it is left alone…
-    expect(await recover(120)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
-    // …and past them the row ends `failed: stranded`, once.
-    expect(await recover(122)).toEqual({ found: 1, reEnqueued: 0, ended: 1 });
+    // The re-enqueued wake-up is lost too. While its job could still be inside its retries
+    // (`pipeline.outbound`'s whole window) it is left alone…
+    const window = PERSONAL_NOTIFICATION_ENDING_AFTER_MS / 60_000;
+    expect(await recover(122)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+    expect(await recover(111 + window - 1)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+    // …and past it the row ends `failed: stranded`, once.
+    const ending = 111 + Math.ceil(window) + 1;
+    expect(await recover(ending)).toEqual({ found: 1, reEnqueued: 0, ended: 1 });
     const row = await client.query<{ status: string; reason: string; finished_at: Date | null }>(
       'select status, reason, finished_at from personal_notifications where id = $1',
       [id],
     );
     expect(row.rows[0]).toMatchObject({ status: 'failed', reason: 'stranded' });
-    expect(row.rows[0]?.finished_at?.toISOString()).toBe(at(122));
-    expect(await recover(140)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+    expect(row.rows[0]?.finished_at?.toISOString()).toBe(at(ending));
+    expect(await recover(ending + 20)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
     expect(enqueued).toHaveLength(1);
+    // A send that lands after the ending replaces it — the record says what happened…
+    expect(
+      await store.finish(tx(), {
+        id: id as Id,
+        status: 'delivered',
+        reason: null,
+        at: at(ending + 21),
+      }),
+    ).toBe(true);
+    // …and nothing else does.
+    expect(
+      await store.finish(tx(), {
+        id: id as Id,
+        status: 'failed',
+        reason: 'stranded',
+        at: at(ending + 22),
+      }),
+    ).toBe(false);
   });
 
   it('measures a held row from its held_until, not its creation', async () => {
@@ -251,10 +309,12 @@ describe('PostgresPersonalNotificationStore and the decision (S-31.5)', () => {
       id,
       at(300),
     ]);
-    expect(await store.stranded(tx(), { dueBefore: at(250), limit: 50 })).toEqual([]);
-    expect(await store.stranded(tx(), { dueBefore: at(301), limit: 50 })).toEqual([
-      { id, taskId: ownedTaskId, heldUntil: at(300), recoveryAttemptedAt: null },
-    ]);
+    expect(
+      await store.stranded(tx(), { dueBefore: at(250), attemptedBefore: at(250), limit: 50 }),
+    ).toEqual([]);
+    expect(
+      await store.stranded(tx(), { dueBefore: at(301), attemptedBefore: at(301), limit: 50 }),
+    ).toEqual([{ id, taskId: ownedTaskId, heldUntil: at(300), recoveryAttemptedAt: null }]);
     expect(await store.markRecoveryAttempt(tx(), { id: id as Id, at: at(311) })).toBe(true);
     expect(await store.markRecoveryAttempt(tx(), { id: id as Id, at: at(312) })).toBe(false);
   });

@@ -25,8 +25,10 @@
 import {
   type PersonalChannels,
   type PersonalPreferenceRow,
+  type PersonalReach,
   type PersonalRecipient,
   personalTestMessage,
+  reachPerson,
   sendPersonalMessage,
 } from '@platform/application';
 import {
@@ -77,11 +79,12 @@ export interface NotificationPreferenceRoutesOptions {
 }
 
 const STATE_OF_SKIP: Readonly<
-  Record<Extract<PersonalRecipient, { kind: 'skip' }>['reason'], PersonalChannelState>
+  Record<Extract<PersonalReach, { kind: 'skip' }>['reason'], PersonalChannelState>
 > = {
   email_unverified: 'unverified',
   no_address: 'not_linked',
   unreachable: 'unreachable',
+  workspace_mismatch: 'workspace_mismatch',
 };
 
 export const registerNotificationPreferenceRoutes = async (
@@ -111,10 +114,10 @@ export const registerNotificationPreferenceRoutes = async (
     if (opened === null) {
       return { state: 'unavailable' as PersonalChannelState, opened: null, address: null };
     }
-    const recipient = await options.queries.recipient({
-      userId,
-      channelId: channel.id,
-      kind: opened.channel.capabilities().recipientKind,
+    // The duty's own question, through the one function both ask (the channel's scope, then the address).
+    const recipient = await reachPerson({
+      channel: opened.channel,
+      lookup: async (kind) => options.queries.recipient({ userId, channelId: channel.id, kind }),
     });
     return recipient.kind === 'address'
       ? { state: 'ready' as PersonalChannelState, opened, address: recipient.address }

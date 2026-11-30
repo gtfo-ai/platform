@@ -96,6 +96,14 @@ export type PersonalRecipient =
       >;
     };
 
+/**
+ * Where a person is reached on an opened channel: an address, or why not — the store's answer, or
+ * the channel's own scope refusal (`workspace_mismatch`), asked first.
+ */
+export type PersonalReach =
+  | PersonalRecipient
+  | { readonly kind: 'skip'; readonly reason: 'workspace_mismatch' };
+
 /** What a channel addresses a person by — `NotificationCapabilities.recipientKind`. */
 export type PersonalRecipientKind = 'email' | 'chat_id' | 'user_id';
 
@@ -134,7 +142,9 @@ export interface PersonalNotificationStore {
   ): Promise<void>;
   /**
    * Ends a row **only while it is `pending`** and answers whether this call ended it, so two
-   * deliveries of one row (a retry beside the recovery's re-enqueue) record one outcome.
+   * deliveries of one row (a retry beside the recovery's re-enqueue) record one outcome. One
+   * exception keeps the record truthful: a `delivered` or `would_have` outcome replaces a
+   * `failed: stranded` ending — the recovery gave up on a job that then did send.
    */
   finish(
     tx: Transaction,
@@ -151,7 +161,12 @@ export interface PersonalNotificationStore {
    */
   stranded(
     tx: Transaction,
-    input: { readonly dueBefore: IsoDateTime; readonly limit: number },
+    input: {
+      readonly dueBefore: IsoDateTime;
+      /** An attempted row is returned only once its attempt is older than this (the ending). */
+      readonly attemptedBefore: IsoDateTime;
+      readonly limit: number;
+    },
   ): Promise<readonly StrandedPersonalNotification[]>;
   /** Stamps the recovery's one attempt, only while unstamped and pending; answers whether it did. */
   markRecoveryAttempt(

@@ -103,6 +103,13 @@ export const CHANNEL_STATE_WORDS: Readonly<
     why: 'You may have blocked the bot or left the workspace.',
     next: 'Reconnect your account on this channel, then send a test.',
   },
+  workspace_mismatch: {
+    badge: 'Other workspace',
+    tone: 'danger',
+    what: 'This channel now belongs to another Slack workspace, so nothing is sent here.',
+    why: 'Your linked Slack account is in the organisation’s workspace, and the platform never messages it from another one.',
+    next: 'Ask an administrator to connect the channel to the organisation’s Slack workspace again.',
+  },
   unavailable: {
     badge: 'Unavailable',
     tone: 'neutral',

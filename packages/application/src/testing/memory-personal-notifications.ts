@@ -178,7 +178,11 @@ export const createMemoryPersonalNotificationStore = (): MemoryPersonalNotificat
     },
     finish: async (_tx, input) => {
       const row = find(input.id);
-      if (row === undefined || row.status !== 'pending') {
+      const replacesStranded =
+        row?.status === 'failed' &&
+        row.reason === 'stranded' &&
+        (input.status === 'delivered' || input.status === 'would_have');
+      if (row === undefined || (row.status !== 'pending' && !replacesStranded)) {
         return false;
       }
       replace(input.id, {
@@ -195,7 +199,7 @@ export const createMemoryPersonalNotificationStore = (): MemoryPersonalNotificat
             row.status === 'pending' &&
             Date.parse(row.heldUntil ?? row.createdAt) < Date.parse(input.dueBefore) &&
             (row.recoveryAttemptedAt === null ||
-              Date.parse(row.recoveryAttemptedAt) < Date.parse(input.dueBefore)),
+              Date.parse(row.recoveryAttemptedAt) < Date.parse(input.attemptedBefore)),
         )
         .slice(0, input.limit)
         .map((row) => ({

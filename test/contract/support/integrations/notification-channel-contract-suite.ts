@@ -51,6 +51,13 @@ export const runNotificationChannelContract = (suite: {
       expect(port.capabilities().maxTextChars).toBeGreaterThan(0);
     });
 
+    it('answers its recipient scope: null, or the one refusal the port names (S-31.5)', async () => {
+      const { port } = await suite.create();
+      // Required on the port (fail closed): every channel says whether it may address people now.
+      expect(typeof port.recipientScopeRefusal).toBe('function');
+      expect([null, 'workspace_mismatch']).toContain(await port.recipientScopeRefusal());
+    });
+
     it('answers its probe in the probe shape', async () => {
       const { port } = await suite.create();
       const probe = healthProbeSchema.parse(await port.testConnection());

@@ -88,8 +88,9 @@ export interface NotificationChannelPort extends IntegrationPort<NotificationCap
    * S-31.4 review) — asked by the `notify_personal` duty before a send, outside any transaction.
    * `null` is yes; `'workspace_mismatch'` is the Slack DM channel's answer when the workspace its
    * stored `team_id` names is no longer the organisation's Slack chat account's — a member id linked
-   * in one workspace must never be messaged in another (TD-039 decision 4). Optional: a channel whose
-   * recipients carry no such scope (email, Telegram) does not declare it.
+   * in one workspace must never be messaged in another (TD-039 decision 4). **Required** — it fails
+   * closed: a channel whose recipients carry no such scope (email, Telegram, the fake) answers
+   * `null` by declaring so, rather than by forgetting to.
    */
-  readonly recipientScopeRefusal?: () => Promise<'workspace_mismatch' | null>;
+  readonly recipientScopeRefusal: () => Promise<'workspace_mismatch' | null>;
 }

@@ -30,7 +30,10 @@ import type { CommentRef, TicketRefInput } from '../ports/integrations/task-mana
 import { type EnqueueRequest, JOB_QUEUES, type JobData, type JobHandler } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
 import { recoverDeadlines } from '../recovery/deadline.js';
-import { recoverPersonalNotifications } from '../recovery/personal-notification.js';
+import {
+  PERSONAL_NOTIFICATION_ENDING_AFTER_MS,
+  recoverPersonalNotifications,
+} from '../recovery/personal-notification.js';
 import { runStrandedRecovery } from '../recovery/stranded.js';
 import {
   createWorkingCalendar,
@@ -2932,18 +2935,124 @@ describe('personal notifications to the task’s owner (S-31.5)', () => {
     expect(harness.personal.store.rows[0]?.status).toBe('delivered');
     expect(harness.personal.channels.delivered).toHaveLength(1);
 
-    // A second row whose re-enqueued wake-up is lost too: ended `failed: stranded` ten minutes on.
+    // A second row whose re-enqueued wake-up is lost too: never ended inside the retry window
+    // (the #218 review), and ended `failed: stranded` once its attempt is older than it.
     await own(harness, SOMEBODY_ELSE, OWNER);
     await decide(harness, 'task.question.asked');
     const lost = { enqueue: async () => 'lost' } as unknown as PipelineHarness['jobs'];
+    const attempted = Date.parse('2026-06-05T16:22:00.000Z');
     moveTo(harness, '2026-06-05T16:22:00.000Z');
     expect(await recover(lost)).toEqual({ found: 1, reEnqueued: 1, ended: 0 });
-    moveTo(harness, '2026-06-05T16:31:00.000Z');
-    expect(await recover(lost)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
     moveTo(harness, '2026-06-05T16:33:00.000Z');
+    expect(await recover(lost)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+    moveTo(
+      harness,
+      new Date(attempted + PERSONAL_NOTIFICATION_ENDING_AFTER_MS - 60_000).toISOString(),
+    );
+    expect(await recover(lost)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+    expect(harness.personal.store.rows[1]?.status).toBe('pending');
+    moveTo(
+      harness,
+      new Date(attempted + PERSONAL_NOTIFICATION_ENDING_AFTER_MS + 60_000).toISOString(),
+    );
     expect(await recover(lost)).toEqual({ found: 1, reEnqueued: 0, ended: 1 });
     expect(harness.personal.store.rows[1]).toMatchObject({ status: 'failed', reason: 'stranded' });
     expect(await recover(lost)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+    // A send that lands after the ending is recorded as what it was.
+    expect(
+      await harness.personal.store.finish({} as never, {
+        id: harness.personal.store.rows[1]?.id as Id,
+        status: 'delivered',
+        reason: null,
+        at: harness.clock.now(),
+      }),
+    ).toBe(true);
+    expect(harness.personal.store.rows[1]?.status).toBe('delivered');
+  });
+
+  /**
+   * The #218 review's case: a provider outage longer than twenty minutes. The recovery re-enqueues
+   * the row once at ten minutes and then leaves it alone while the job retries; the job's own last
+   * try ends it `retries_exhausted`, and the recovery never calls it `stranded`.
+   */
+  it('lets an outage longer than twenty minutes end at the job’s last try, never stranded', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    harness.personal.channels.fail(CHANNEL, 'unavailable');
+    await decide(harness, 'task.question.asked');
+    const [row] = harness.personal.store.rows;
+    const data = {
+      duty: 'notify_personal' as const,
+      notification_id: row?.id as string,
+      task_id: row?.taskId as string,
+    };
+    // The original job's tries, failing; the recovery's re-enqueue goes to a queue nobody drains.
+    const retrying = { enqueue: async () => 'duplicate' } as unknown as PipelineHarness['jobs'];
+    const recover = () =>
+      recoverPersonalNotifications(
+        { unitOfWork: harness.memory, jobs: retrying },
+        { store: harness.personal.store },
+        { now: harness.clock.now(), limit: 50 },
+      );
+    await expect(
+      runPersonalNotification(dutyOptions(harness), data, { retries: { count: 0, limit: 24 } }),
+    ).rejects.toThrow();
+    moveTo(harness, '2026-06-05T16:11:00.000Z');
+    expect(await recover()).toEqual({ found: 1, reEnqueued: 1, ended: 0 });
+    for (const at of ['2026-06-05T16:25:00.000Z', '2026-06-05T17:30:00.000Z']) {
+      moveTo(harness, at);
+      await expect(
+        runPersonalNotification(dutyOptions(harness), data, { retries: { count: 8, limit: 24 } }),
+      ).rejects.toThrow();
+      expect(await recover()).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+      expect(harness.personal.store.rows[0]?.status).toBe('pending');
+    }
+    moveTo(harness, '2026-06-05T20:30:00.000Z');
+    await expect(
+      runPersonalNotification(dutyOptions(harness), data, { retries: { count: 24, limit: 24 } }),
+    ).rejects.toThrow();
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'failed',
+      reason: 'retries_exhausted',
+    });
+    moveTo(
+      harness,
+      new Date(
+        Date.parse('2026-06-05T16:11:00.000Z') + PERSONAL_NOTIFICATION_ENDING_AFTER_MS + 60_000,
+      ).toISOString(),
+    );
+    expect(await recover()).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+  });
+
+  it('skips a row whose owner’s account was disabled, and a class turned off after the decision', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    const decided = await decide(harness, 'task.question.asked');
+    harness.personal.store.seedUser(OWNER, { active: false });
+    await commit(harness, decided);
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'skipped',
+      reason: 'account_inactive',
+    });
+    // Another owner, decided on, then turns the class off on this channel before the send.
+    await own(harness, SOMEBODY_ELSE, OWNER);
+    const next = await decide(harness, 'task.question.asked');
+    expect(next.callbacks).toHaveLength(1);
+    harness.personal.store.setPreference({
+      userId: SOMEBODY_ELSE,
+      notificationClass: 'question',
+      provider: 'fake-notification',
+      enabled: false,
+    });
+    await commit(harness, next);
+    expect(harness.personal.store.rows[1]).toMatchObject({
+      userId: SOMEBODY_ELSE,
+      status: 'skipped',
+      reason: 'disabled',
+    });
+    expect(harness.personal.channels.delivered).toHaveLength(0);
   });
 
   it('sends a shadow task’s message as the executor’s would_have, reaching nobody', async () => {

@@ -681,7 +681,9 @@ export const emailVerificationRequestedSchema = z.strictObject({
  *  - `not_linked` — Telegram or Slack: they have not linked an account on this channel;
  *  - `unreachable` — the provider refused them before (a Telegram user who blocked the bot);
  *  - `unavailable` — the channel cannot be built by this process (its configuration does not parse,
- *    or no process composed the integration stack).
+ *    or no process composed the integration stack);
+ *  - `workspace_mismatch` — Slack DM: the channel's workspace is no longer the organisation's Slack
+ *    account's, so it messages nobody (the channel port's `recipientScopeRefusal`).
  */
 export const personalChannelStateSchema = z.enum([
   'ready',
@@ -689,6 +691,7 @@ export const personalChannelStateSchema = z.enum([
   'not_linked',
   'unreachable',
   'unavailable',
+  'workspace_mismatch',
 ]);
 
 /** One live channel of the organisation, and the caller's state on it. */

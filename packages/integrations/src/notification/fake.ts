@@ -189,6 +189,8 @@ export const createFakeNotificationChannel = (
       log.push({ ...parsed.data, message_id: messageId });
       return { message_id: messageId };
     },
+    // An email-shaped channel: its recipients carry no workspace scope (S-31.5).
+    recipientScopeRefusal: async () => null,
     delivered: () => [...log],
   };
 };

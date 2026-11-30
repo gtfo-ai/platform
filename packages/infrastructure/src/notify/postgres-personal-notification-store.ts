@@ -12,7 +12,9 @@
  *    and two processes deciding one cause insert one row, and the caller is told which ids **it**
  *    inserted, so only those are enqueued.
  *  - **`finish` and `markRecoveryAttempt` are conditional on `status = 'pending'`** (and the mark on
- *    an unstamped row), so a retry beside the recovery's re-enqueue records one outcome, and
+ *    an unstamped row), so a retry beside the recovery's re-enqueue records one outcome — except
+ *    that a `delivered`/`would_have` replaces a `failed: stranded`, so a send that landed after the
+ *    recovery gave up is recorded as what it was; and
  *    `finished_at` is written with every ending — the table's `personal_notifications_finished_shape`
  *    check holds `(status = 'pending') = (finished_at is null)`.
  *  - **A live channel is `type = 'notification' and retired_at is null`.** A retired channel keeps
@@ -181,7 +183,10 @@ export const createPostgresPersonalNotificationStore = (): PersonalNotificationS
   finish: async (tx, input) => {
     const { rowCount } = await sqlOf(tx).query(
       `update personal_notifications set status = $2, reason = $3, finished_at = $4
-        where id = $1 and status = 'pending'`,
+        where id = $1
+          and (status = 'pending'
+               or (status = 'failed' and reason = 'stranded'
+                   and $2 in ('delivered', 'would_have')))`,
       [input.id, input.status, input.reason, input.at],
     );
     return (rowCount ?? 0) > 0;
@@ -197,10 +202,10 @@ export const createPostgresPersonalNotificationStore = (): PersonalNotificationS
          from personal_notifications
         where status = 'pending'
           and coalesce(held_until, created_at) < $1
-          and (recovery_attempted_at is null or recovery_attempted_at < $1)
+          and (recovery_attempted_at is null or recovery_attempted_at < $3)
         order by coalesce(held_until, created_at), id
         limit $2`,
-      [input.dueBefore, input.limit],
+      [input.dueBefore, input.limit, input.attemptedBefore],
     );
     return rows.map(
       (row): StrandedPersonalNotification => ({

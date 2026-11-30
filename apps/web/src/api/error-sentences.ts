@@ -512,6 +512,8 @@ export const CODE_SENTENCE: Readonly<Record<string, CodeSentence>> = {
   email_verification_send_failed:
     'The organisation’s email channel could not send your link, so none was sent. Its administrator can see why under Settings → Notification channels; try again later.',
   email_verification_unavailable: NEEDS_WORKERS('send email'),
+  notification_channel_unknown:
+    'That channel is no longer set up, so it cannot be changed here. Reload the page to see the channels there are.',
   provider_not_shipped:
     'This integration’s provider is not part of this version, so it cannot be changed here. Create one with a provider this version offers.',
   organisation_default_not_communication:

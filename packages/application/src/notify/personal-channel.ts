@@ -24,10 +24,12 @@ import {
 import type { SecretRedactor } from '../ports/integrations/audit.js';
 import { type HealthProbe, IntegrationError } from '../ports/integrations/common.js';
 import type {
+  NotificationCapabilities,
   NotificationChannelPort,
   NotificationMessage,
   NotificationReceipt,
 } from '../ports/integrations/notification.js';
+import type { PersonalReach, PersonalRecipient } from './personal-ports.js';
 
 /** The `integration_actions.action` of the *Send test* probe — the prober's own name. */
 export const NOTIFICATION_PROBE_ACTION = 'test_connection';
@@ -173,4 +175,21 @@ export const sendPersonalMessage = async (input: {
     redactErrorInPlace(input.redactor, error);
     throw error;
   }
+};
+
+/**
+ * **Where a person is reached on an opened channel** — the one place the duty and a person's own
+ * *Send test* ask it (S-31.5): the channel's own scope first (`recipientScopeRefusal`: a Slack DM
+ * channel whose workspace is no longer the organisation's answers `workspace_mismatch`), then the
+ * platform's lookup by what the channel addresses a person by.
+ */
+export const reachPerson = async (input: {
+  readonly channel: NotificationChannelPort;
+  readonly lookup: (kind: NotificationCapabilities['recipientKind']) => Promise<PersonalRecipient>;
+}): Promise<PersonalReach> => {
+  const refusal = await input.channel.recipientScopeRefusal();
+  if (refusal !== null) {
+    return { kind: 'skip', reason: refusal };
+  }
+  return input.lookup(input.channel.capabilities().recipientKind);
 };

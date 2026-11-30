@@ -67,6 +67,9 @@ export const HUMAN_ACTION_WORDS: Readonly<Record<string, string>> = {
   'notification_channel.test': 'Tested a notification channel',
   // S-31.2: a person asked for the link that verifies their own email address.
   'email_verification.send': 'Asked for a link to verify their email',
+  // A person's own notifications (S-31.5).
+  'notification_preferences.update': 'Changed their notifications',
+  'notification.test': 'Sent themselves a test notification',
   // The organisation and people.
   'org.settings.write': 'Changed the organisation’s policies',
   'org.identity.map': 'Linked a tracker account to a person',

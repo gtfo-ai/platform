@@ -15,10 +15,12 @@
  *    {@link PERSONAL_DETAIL_MAX_CHARS} — and quoted: a single-line part on its label's line with its
  *    line breaks folded, a multi-line part with every line prefixed `> `, so a title cannot forge a
  *    line of the platform's own.
- *  - **The only URL is the task page.** A scheme inside untrusted text is defanged (`https[:]//`), so
- *    a mail client has no link to make of a ticket title and the platform never appears to vouch for
- *    one. This is stricter than TD-039 decision 6, which accepted the autolink as a residual; it costs
- *    a reader nothing, because the ticket is one click away on the task page.
+ *  - **The only scheme URL is the task page.** A `scheme://` inside untrusted text is defanged
+ *    (`https[:]//`), so the platform never appears to vouch for a link in a ticket title. **Residual,
+ *    stated**: a client may still autolink a bare domain (`evil.example`), a `www.` prefix or a
+ *    `mailto:`-shaped address in a title — TD-039 decision 6's accepted residual, narrowed rather
+ *    than closed; the title is bounded and labelled as the ticket's, and the ticket is one click
+ *    away on the task page.
  */
 import type { PersonalNotificationClass } from '@platform/contracts';
 import type { SecretRedactor } from '../ports/integrations/audit.js';
