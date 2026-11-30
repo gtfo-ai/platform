@@ -365,6 +365,23 @@ export const SHIPPED_PROVIDERS: readonly ProviderCatalogueEntry[] = [
   ]),
 ].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 
+/**
+ * A registration's catalogue entry, for a provider the shipped list does not hold — the fake
+ * notification channel a test composes the notification door with (S-31.1). A shipped provider
+ * goes in {@link SHIPPED_PROVIDERS}, never through here.
+ */
+export const catalogueEntryOf = (
+  registration: Parameters<typeof entryOf>[0],
+): ProviderCatalogueEntry => entryOf(registration, false, []);
+
+/**
+ * The shipped **notification** providers (TD-039 decision 1): served by
+ * `/api/org/notification-channels` alone, never by `GET /api/integrations/providers` or the
+ * integration create. Empty until S-31.2 ships `smtp`.
+ */
+export const shippedNotificationProviders = (): readonly ProviderCatalogueEntry[] =>
+  SHIPPED_PROVIDERS.filter((entry) => entry.type === 'notification');
+
 /** The shipped provider with this id, or `undefined` for one this build does not ship. */
 export const findShippedProvider = (id: string): ProviderCatalogueEntry | undefined =>
   SHIPPED_PROVIDERS.find((entry) => entry.id === id);

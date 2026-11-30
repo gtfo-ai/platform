@@ -517,11 +517,10 @@ export const agentRoleSchema = z.enum([
 /**
  * Integration types, one contract suite each (technical/06, technical/10).
  *
- * `notification` (TD-039 decision 1) is a **personal** notification channel — `smtp`, `telegram`,
- * `slack-dm` — configured once per organisation under `/api/org/notification-channels`, never bound
- * to a project and never listed by `GET /api/integrations`. Published here one release ahead of its
- * label (S-31.0; TD-032 decision 1): migration 0125 (S-31.1) appends it to `integration_type`, and
- * until then it is declared in `CONTRACTS_AHEAD_OF_STORAGE`.
+ * `notification` (TD-039 decision 1, migration 0125) is a **personal** notification channel —
+ * `smtp`, `telegram`, `slack-dm` — configured once per organisation under
+ * `/api/org/notification-channels`, never bound to a project and never listed by
+ * `GET /api/integrations`. Appended, like every enum value after the first migration.
  */
 export const integrationTypeSchema = z.enum([
   'task_management',
@@ -530,6 +529,20 @@ export const integrationTypeSchema = z.enum([
   'logs',
   'errors',
   'notification',
+]);
+
+/**
+ * The personal notification classes (TD-039 amendment A, BD-036's amendment item 1): the states
+ * where the pipeline waits on a task's owner. A closed set, separate from the project channel's
+ * classes; migration 0125's `class` checks hold the same six, in this order.
+ */
+export const personalNotificationClassSchema = z.enum([
+  'escalation',
+  'question',
+  'approval',
+  'reminder',
+  'qa_waiting',
+  'ready_to_merge',
 ]);
 
 /** `APP_PROVIDER_MODE` (BD-004). */
@@ -1179,6 +1192,7 @@ export type KnowledgeProposalType = z.infer<typeof knowledgeProposalTypeSchema>;
 export type UserRole = z.infer<typeof userRoleSchema>;
 export type AgentRole = z.infer<typeof agentRoleSchema>;
 export type IntegrationType = z.infer<typeof integrationTypeSchema>;
+export type PersonalNotificationClass = z.infer<typeof personalNotificationClassSchema>;
 export type ProviderMode = z.infer<typeof providerModeSchema>;
 export type Size = z.infer<typeof sizeSchema>;
 export type Severity = z.infer<typeof severitySchema>;

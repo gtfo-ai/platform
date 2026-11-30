@@ -1,0 +1,578 @@
+/**
+ * Personal notification channels — the write-only credential door (BD-036 decisions 3–5, TD-039
+ * decisions 1–2 and 8, S-31.1).
+ *
+ *   GET    /api/org/notification-channels                     one entry per shipped provider
+ *   POST   /api/org/notification-channels                     create, pasting the credential once
+ *   PATCH  /api/org/notification-channels/:channel_id         change; a field left out is kept
+ *   DELETE /api/org/notification-channels/:channel_id         retire: credentials destroyed
+ *   POST   /api/org/notification-channels/:channel_id/test    the administrator's *Send test*
+ *   GET    /api/org/notification-channels/setup-guides/:provider   the provider's setup guide
+ *
+ * Every route needs `integration.write` (admin): a channel's credential decides what the
+ * organisation can send in its name, and BD-036 gives channels to the admin. Guarded in
+ * `preValidation`, so an anonymous request with a body is `401`, never a `400` describing the
+ * route's shape (`routes/onboarding.ts` says why).
+ *
+ * ## The one door through which a credential crosses the API (BD-002's and TD-020's amendments)
+ *
+ * `secrets` is `{field: value}`. The value is sealed into `secrets` by `createIntegration` (with
+ * `requestSecretSource`) or `updateNotificationChannel`, inside the request's transaction, and is
+ * then **unreachable**: no read carries it (`{set, updated_at}` per field), no audit row
+ * (`secret_fields_set`), no idempotency record (the digest is over `keyedSecretValues`), no log line
+ * (pino logs no request body, and nothing here logs one), no event (no save emits one). A value that
+ * fails the schema's bound is a 400 whose body carries the path and zod's message only
+ * (`toApiError`). *Send test* redacts the provider's answer with the channel's own credentials
+ * before the executor records it (`probeNotificationChannel`). The canary is
+ * `test/integration/server/notification-channel-canary.integration.test.ts`.
+ *
+ * ## One channel per provider, and what that costs
+ *
+ * `name` is the provider id (TD-039 decision 1), so a second create of a provider is
+ * `409 notification_channel_exists` — and a retired channel keeps the name for the audit, so a
+ * provider whose channel was deleted is `409 notification_channel_retired` until somebody decides
+ * how a channel comes back (BACKLOG 1680).
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  bindingSecretRedactor,
+  composeSecretRedactors,
+  createIntegrationEgressPolicy,
+  type IntegrationActionExecutor,
+  type NotificationChannelPort,
+  probeNotificationChannel,
+  type SecretRedactor,
+} from '@platform/application';
+import {
+  apiErrorSchema,
+  createNotificationChannelRequestSchema,
+  type JsonObject,
+  type NotificationChannelProvider,
+  notificationChannelsResponseSchema,
+  notificationChannelWriteResponseSchema,
+  patchNotificationChannelRequestSchema,
+  retireNotificationChannelResponseSchema,
+  setupGuideResponseSchema,
+  testNotificationChannelResponseSchema,
+} from '@platform/contracts';
+import { secrets as secretAdapters } from '@platform/infrastructure';
+import {
+  type ProviderCatalogueEntry,
+  type ProviderRegistration,
+  readSetupGuide,
+  shippedNotificationProviders,
+  toIntegrationProvider,
+} from '@platform/integrations';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import * as z from 'zod';
+import { requirePermission } from '../auth/rbac.js';
+import type { VisibleProjectsReader } from '../auth/visibility.js';
+import { HttpError, NotFoundError } from '../errors.js';
+import type { Database } from '../queries/identity-queries.js';
+import { findProjectRole } from '../queries/identity-queries.js';
+import {
+  assertDeclaredSecretFields,
+  findNotificationChannelRow,
+  listNotificationChannelRows,
+  type NotificationChannelRow,
+  openChannelSecrets,
+  requestSecretSource,
+  secretStatesOf,
+  toNotificationChannel,
+  updateNotificationChannel,
+} from '../queries/notification-channel-queries.js';
+import {
+  assertNotRetired,
+  createIntegration,
+  ensureOrganisation,
+  findIdempotentAttempt,
+  recordHumanAction,
+  retireIntegration,
+  writeIntegrationHealth,
+} from '../queries/onboarding-queries.js';
+import {
+  assertIdempotentRequest,
+  configHashOf,
+  idempotencySecretKey,
+  keyedSecretValues,
+  readIdempotencyKey,
+  requireIdempotencyKey,
+} from './idempotency.js';
+
+/** What *Send test* needs to build a channel's adapter and call it. */
+export interface NotificationChannelTesting {
+  /** The registrations that build a channel's port, by provider id. */
+  readonly registrations: readonly ProviderRegistration<'notification'>[];
+  /** The process's one executor (audit, rate limit, egress). */
+  readonly executor: IntegrationActionExecutor;
+  /** TD-012 step 2 (and the run credentials), composed under the channel's own exact redactor. */
+  readonly platformRedactor: SecretRedactor;
+}
+
+export interface NotificationChannelRoutesOptions {
+  readonly database: Database;
+  readonly visibleProjects: VisibleProjectsReader;
+  /** `APP_SECRET_KEY`: the envelope a credential is sealed under, and the digest's HKDF input. */
+  readonly secretKey: string;
+  /** `APP_INTEGRATION_HOSTS` — every host a channel names must be on it (TD-039 decision 3). */
+  readonly integrationHosts: readonly string[];
+  /**
+   * The notification providers this door serves. Absent: the shipped ones
+   * (`shippedNotificationProviders()`); a test hands the fake channel's entry.
+   */
+  readonly providers?: readonly ProviderCatalogueEntry[];
+  /** *Send test*'s composition, or `null` on a process with no integration stack (answered 503). */
+  readonly testing: NotificationChannelTesting | null;
+  readonly newId?: () => string;
+  readonly now?: () => string;
+}
+
+const channelParamsSchema = z.strictObject({ channel_id: z.uuid() });
+const providerParamsSchema = z.strictObject({
+  provider: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z][a-z0-9-]*$/),
+});
+
+export const registerNotificationChannelRoutes = async (
+  app: FastifyInstance,
+  options: NotificationChannelRoutesOptions,
+): Promise<void> => {
+  const typed = app.withTypeProvider<ZodTypeProvider>();
+  const guard = requirePermission(
+    {
+      projectRole: async (projectId: string, userId: string) =>
+        findProjectRole(options.database, projectId, userId),
+      visibleProjects: options.visibleProjects,
+    },
+    'integration.write',
+  );
+  const providers = options.providers ?? shippedNotificationProviders();
+  const egress = createIntegrationEgressPolicy(options.integrationHosts);
+  const secretKey = secretAdapters.deriveSecretKey(options.secretKey);
+  const digestKey = idempotencySecretKey(options.secretKey);
+  const newId = options.newId ?? (() => randomUUID());
+  const now = options.now ?? (() => new Date().toISOString());
+
+  const actorOf = (request: FastifyRequest): string => {
+    const actor = request.actor;
+    if (actor === undefined) {
+      throw new HttpError(401, 'unauthenticated', 'this endpoint needs an authenticated session');
+    }
+    return actor.userId;
+  };
+
+  const providerOf = (id: string): ProviderCatalogueEntry => {
+    const found = providers.find((entry) => entry.id === id);
+    if (found === undefined) {
+      throw new HttpError(
+        400,
+        'provider_not_shipped',
+        `this build ships no notification provider "${id}"; the shipped ones are ${providers.map((entry) => entry.id).join(', ') || 'none'}`,
+      );
+    }
+    return found;
+  };
+
+  const channelOf = async (row: NotificationChannelRow) => {
+    const provider = providers.find((entry) => entry.id === row.provider);
+    return toNotificationChannel(
+      row,
+      await secretStatesOf(options.database, secretKey, row, provider?.secretFields ?? []),
+    );
+  };
+
+  const findChannel = async (channelId: string): Promise<NotificationChannelRow> => {
+    const row = await findNotificationChannelRow(options.database, channelId);
+    if (row === undefined) {
+      throw new NotFoundError(`notification channel ${channelId}`);
+    }
+    return row;
+  };
+
+  /** A channel's row for its provider, or `undefined` (one per provider, TD-039 decision 1). */
+  const channelOfProvider = async (provider: string) =>
+    (await listNotificationChannelRows(options.database)).find((row) => row.provider === provider);
+
+  typed.get(
+    '/api/org/notification-channels',
+    {
+      preValidation: guard,
+      schema: {
+        summary: 'The personal notification channels: one entry per shipped provider',
+        description:
+          'Each shipped notification provider (`smtp`, `telegram`, `slack-dm`, TD-039) with its fields and its channel, or `channel: null` when none was saved. A channel publishes its non-secret `config` and, per credential field, `{set, updated_at}` — **never a value**: a pasted credential is write-only (BD-036). Admin only.',
+        tags: ['org'],
+        response: { 200: notificationChannelsResponseSchema },
+      },
+    },
+    async () => {
+      const rows = await listNotificationChannelRows(options.database);
+      const items: NotificationChannelProvider[] = [];
+      for (const provider of providers) {
+        const row = rows.find((candidate) => candidate.provider === provider.id);
+        const listed = toIntegrationProvider(provider);
+        items.push({
+          id: provider.id,
+          display_name: provider.displayName,
+          secret_fields: listed.secret_fields,
+          config_fields: listed.config_fields,
+          channel: row === undefined ? null : await channelOf(row),
+        });
+      }
+      return { items };
+    },
+  );
+
+  typed.get(
+    '/api/org/notification-channels/setup-guides/:provider',
+    {
+      preValidation: guard,
+      schema: {
+        summary: 'A notification provider’s setup guide',
+        description:
+          'The Markdown this repository ships beside the provider (TD-039 decision 8). Rendered as text, never as HTML (BD-022). `webhook_url` is always `null`: no notification channel receives webhooks. Admin only.',
+        tags: ['org'],
+        params: providerParamsSchema,
+        response: { 200: setupGuideResponseSchema, 404: apiErrorSchema },
+      },
+    },
+    async (request) => {
+      const provider = providers.find((entry) => entry.id === request.params.provider);
+      if (provider === undefined) {
+        throw new NotFoundError(`notification provider ${request.params.provider}`);
+      }
+      const guide = await readSetupGuide(provider);
+      return {
+        provider: provider.id,
+        title: guide.title,
+        markdown: guide.markdown,
+        webhook_url: null,
+      };
+    },
+  );
+
+  typed.post(
+    '/api/org/notification-channels',
+    {
+      preValidation: guard,
+      schema: {
+        summary: 'Create a notification channel, pasting its credential once',
+        description:
+          '`secrets` maps each credential field the provider declares to its **value** — the one place a credential crosses this API (BD-002’s 2026-11-30 amendment). It is sealed with `APP_SECRET_KEY` in this request and is never readable again: every read answers `{set, updated_at}`. A value is 1–4096 characters; a longer one is 400 naming the field, never the value. Every host the configuration names must be on `APP_INTEGRATION_HOSTS` (`403 integration_host_not_permitted`). One channel per provider: a second is `409 notification_channel_exists`, and a provider whose channel was retired is `409 notification_channel_retired`. `Idempotency-Key` is required; the same key with the same body is a replay (`performed: false`), with a different body — a different credential included, compared through a keyed digest — `409 idempotency_key_reused`. Admin only; one `human_actions` row naming the credential **fields**.',
+        tags: ['org'],
+        body: createNotificationChannelRequestSchema,
+        response: {
+          200: notificationChannelWriteResponseSchema,
+          201: notificationChannelWriteResponseSchema,
+          400: apiErrorSchema,
+          403: apiErrorSchema,
+          409: apiErrorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const key = requireIdempotencyKey(request);
+      const userId = actorOf(request);
+      const action = 'notification_channel.create';
+      const config = (request.body.config ?? {}) as JsonObject;
+      // The keyed digest (TD-039 decision 2): never `configHashOf` over the pasted value.
+      const digest = configHashOf({
+        provider: request.body.provider,
+        config,
+        secrets: keyedSecretValues(digestKey, request.body.secrets),
+      });
+      const previous = await findIdempotentAttempt(options.database, { userId, action, key });
+      assertIdempotentRequest({
+        action,
+        key,
+        previousDigest: previous?.bodyDigest ?? null,
+        digest,
+      });
+      const provider = providerOf(request.body.provider);
+      const existing = await channelOfProvider(provider.id);
+      if (previous !== null && existing !== undefined) {
+        return { channel: await channelOf(existing), performed: false };
+      }
+      if (existing !== undefined) {
+        throw existing.retiredAt === null
+          ? new HttpError(
+              409,
+              'notification_channel_exists',
+              `a ${provider.displayName} channel already exists (${existing.id}); change it with PATCH /api/org/notification-channels/${existing.id}`,
+            )
+          : new HttpError(
+              409,
+              'notification_channel_retired',
+              `the ${provider.displayName} channel (${existing.id}) was retired at ${existing.retiredAt.toISOString()}; a retired channel keeps its provider's name for the audit, so this build cannot create a second one`,
+            );
+      }
+      const fields = Object.keys(request.body.secrets).sort();
+      assertDeclaredSecretFields(provider, fields);
+      const missing = provider.secretFields.filter((field) => !fields.includes(field));
+      if (missing.length > 0) {
+        throw new HttpError(
+          400,
+          'notification_secret_missing',
+          `a ${provider.displayName} channel needs ${missing.join(', ')}; paste ${missing.length === 1 ? 'it' : 'them'} in \`secrets\``,
+        );
+      }
+      const orgId = await ensureOrganisation(options.database);
+      const result = await createIntegration(options.database, {
+        orgId,
+        integration: {
+          type: 'notification',
+          provider: provider.id,
+          // TD-039 decision 1: the provider id, so `(org_id, type, name)` allows one per provider.
+          name: provider.id,
+          config,
+          // Field → field: `requestSecretSource` is keyed by field (its docblock says why).
+          secretRefs: Object.fromEntries(fields.map((field) => [field, field])),
+        },
+        provider,
+        egress,
+        secretSource: requestSecretSource(request.body.secrets),
+        secretKey,
+        newId,
+        audit: {
+          userId,
+          action,
+          params: {
+            provider: provider.id,
+            config,
+            // Field names, never values (TD-039 decision 2, "`human_actions`").
+            secret_fields_set: fields,
+            idempotency_key: key,
+            body_digest: digest,
+          },
+        },
+      });
+      if (result.status === 'exists') {
+        // A concurrent create of the same provider won the unique key between the read and here.
+        throw new HttpError(
+          409,
+          'notification_channel_exists',
+          `a ${provider.displayName} channel already exists (${result.integration.id})`,
+        );
+      }
+      reply.code(201);
+      return {
+        channel: await channelOf(await findChannel(result.integration.id)),
+        performed: true,
+      };
+    },
+  );
+
+  typed.patch(
+    '/api/org/notification-channels/:channel_id',
+    {
+      preValidation: guard,
+      schema: {
+        summary: 'Change a notification channel; a credential field left out keeps its value',
+        description:
+          '`config` sets keys and `remove` deletes them; `secrets` replaces a credential field’s sealed value, in the same transaction, deleting the old row. A field not sent keeps its value; an empty value is 400 (never "clear"). The merged configuration goes through the create’s checks. `health` is reset. `Idempotency-Key` is optional; when sent, a replay performs nothing and a different body (a different credential included, through the keyed digest) is `409 idempotency_key_reused`. A retired channel is `409 integration_retired`. Admin only; one `human_actions` row naming the fields.',
+        tags: ['org'],
+        params: channelParamsSchema,
+        body: patchNotificationChannelRequestSchema,
+        response: {
+          200: notificationChannelWriteResponseSchema,
+          400: apiErrorSchema,
+          403: apiErrorSchema,
+          404: apiErrorSchema,
+          409: apiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const key = readIdempotencyKey(request);
+      const userId = actorOf(request);
+      const channelId = request.params.channel_id;
+      const action = 'notification_channel.write';
+      const row = await findChannel(channelId);
+      const provider = providerOf(row.provider);
+      const values = request.body.secrets ?? {};
+      const digest = configHashOf({
+        channel_id: channelId,
+        config: request.body.config,
+        remove: request.body.remove,
+        secrets: keyedSecretValues(digestKey, values),
+      });
+      if (key !== null) {
+        const previous = await findIdempotentAttempt(options.database, { userId, action, key });
+        assertIdempotentRequest({
+          action,
+          key,
+          previousDigest: previous?.bodyDigest ?? null,
+          digest,
+        });
+        if (previous !== null) {
+          return { channel: await channelOf(row), performed: false };
+        }
+      }
+      const result = await updateNotificationChannel(options.database, {
+        channelId,
+        provider,
+        set: (request.body.config ?? {}) as JsonObject,
+        remove: request.body.remove ?? [],
+        values,
+        egress,
+        secretKey,
+        newId,
+        idempotency: key === null ? null : { key, digest },
+        audit: {
+          userId,
+          action,
+          params: {
+            channel_id: channelId,
+            provider: provider.id,
+            config_keys: Object.keys(request.body.config ?? {}).sort(),
+            removed_keys: [...(request.body.remove ?? [])].sort(),
+          },
+        },
+      });
+      if (result.status === 'not_found') {
+        throw new NotFoundError(`notification channel ${channelId}`);
+      }
+      if (result.status === 'replayed') {
+        // A concurrent request under the key performed first; its digest decides the answer.
+        const previous = await findIdempotentAttempt(options.database, {
+          userId,
+          action,
+          key: key as string,
+        });
+        assertIdempotentRequest({
+          action,
+          key: key as string,
+          previousDigest: previous?.bodyDigest ?? null,
+          digest,
+        });
+      }
+      return {
+        channel: await channelOf(await findChannel(channelId)),
+        performed: result.status === 'updated',
+      };
+    },
+  );
+
+  typed.delete(
+    '/api/org/notification-channels/:channel_id',
+    {
+      preValidation: guard,
+      schema: {
+        summary: 'Retire a notification channel: destroy its credentials, keep the row',
+        description:
+          'Deletes the channel’s sealed credentials and marks it retired; the row stays, because `integration_actions` names it for every call it made (BD-003). A repeat answers `performed: false`. Admin only; one `human_actions` row.',
+        tags: ['org'],
+        params: channelParamsSchema,
+        response: { 200: retireNotificationChannelResponseSchema, 404: apiErrorSchema },
+      },
+    },
+    async (request) => {
+      const userId = actorOf(request);
+      const channelId = request.params.channel_id;
+      await findChannel(channelId);
+      const result = await retireIntegration(options.database, {
+        integrationId: channelId,
+        audit: {
+          userId,
+          action: 'notification_channel.retire',
+          params: { channel_id: channelId },
+        },
+      });
+      if (result.status === 'not_found') {
+        throw new NotFoundError(`notification channel ${channelId}`);
+      }
+      return {
+        channel: await channelOf(await findChannel(channelId)),
+        destroyed_secrets: result.status === 'retired' ? result.destroyedSecrets : 0,
+        performed: result.status === 'retired',
+      };
+    },
+  );
+
+  typed.post(
+    '/api/org/notification-channels/:channel_id/test',
+    {
+      preValidation: guard,
+      schema: {
+        summary: 'Send test: ask the channel’s provider whether its credential works',
+        description:
+          'The provider’s own read-only probe, through `IntegrationActionExecutor` (audited, rate-limited, host-checked). `ok: false` is a successful test reporting a failed channel. `detail` is the provider’s answer redacted with the channel’s own credentials — render it as text. The verdict is stored as the channel’s `health`. A retired channel is `409 integration_retired`; a process with no integration stack answers `503 notification_test_unavailable`. Admin only; one `human_actions` row.',
+        tags: ['org'],
+        params: channelParamsSchema,
+        response: {
+          200: testNotificationChannelResponseSchema,
+          404: apiErrorSchema,
+          409: apiErrorSchema,
+          503: apiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const userId = actorOf(request);
+      const channelId = request.params.channel_id;
+      const row = await findChannel(channelId);
+      assertNotRetired(channelId, row.retiredAt);
+      const testing = options.testing;
+      if (testing === null) {
+        throw new HttpError(
+          503,
+          'notification_test_unavailable',
+          'this process composed no integration stack, so it cannot call a channel; ask an instance that serves the API with its workers',
+        );
+      }
+      const registration = testing.registrations.find((entry) => entry.id === row.provider);
+      if (registration === undefined) {
+        throw new HttpError(
+          409,
+          'provider_not_shipped',
+          `channel ${channelId} names provider "${row.provider}", which this build cannot build`,
+        );
+      }
+      const values = await openChannelSecrets(options.database, secretKey, row);
+      const redactor = composeSecretRedactors(
+        bindingSecretRedactor(
+          Object.entries(values).map(([field, value]) => ({
+            name: `${row.provider}:${channelId}:${field}`,
+            value,
+          })),
+        ),
+        testing.platformRedactor,
+      );
+      const parsed = registration.configSchema.safeParse({ ...row.config, ...values });
+      if (!parsed.success) {
+        // Paths only: the merged document holds the credential.
+        const paths = parsed.error.issues.map((issue) => issue.path.join('.') || '(root)');
+        throw new HttpError(
+          409,
+          'invalid_integration_config',
+          `channel ${channelId}'s stored configuration and credentials do not parse at ${paths.join(', ')}; change it with PATCH /api/org/notification-channels/${channelId}`,
+          paths.map((path) => ({ path, message: 'refused by the provider schema' })),
+        );
+      }
+      const port: NotificationChannelPort = registration.create({
+        integrationId: channelId as never,
+        config: parsed.data,
+        secrets: values,
+        redactor,
+      });
+      const outcome = await probeNotificationChannel({
+        executor: testing.executor,
+        port,
+        redactor,
+        payload: { provider: row.provider },
+        now,
+      });
+      await writeIntegrationHealth(options.database, channelId, outcome);
+      await recordHumanAction(options.database, {
+        userId,
+        action: 'notification_channel.test',
+        params: { channel_id: channelId, ok: outcome.ok },
+      });
+      return { ok: outcome.ok, checked_at: outcome.checkedAt as never, detail: outcome.detail };
+    },
+  );
+};

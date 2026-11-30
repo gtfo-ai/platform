@@ -71,6 +71,11 @@
  * A token is never typed into a browser, never travels through this API, and never appears in a
  * `human_actions` row: the audited params carry the provider, the name and the *field names*, which
  * is what an operator needs to reconstruct what was configured (BD-002, BD-003).
+ *
+ * **The one exception is not here** (BD-002's and TD-020's 2026-11-30 amendments, BD-036): a
+ * personal notification channel's credential is pasted once, write-only, through
+ * `routes/notification-channels.ts`. This module refuses a `notification` create by name and answers
+ * a channel's id with `404` on every by-id route, so the two doors never cross.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -317,6 +322,19 @@ export const registerOnboardingRoutes = async (
     return options.onboarding;
   };
 
+  /**
+   * **A notification channel is not served by the by-id integration routes** (TD-039 decision 1):
+   * it is `404` here exactly as a missing id is, and `/api/org/notification-channels` is its door —
+   * so its credential cannot be re-sealed from an environment variable, its configuration changed
+   * without the channel's checks, or its probe run without its redactor.
+   */
+  const refuseNotificationChannel = async (integrationId: string): Promise<void> => {
+    const row = await findIntegrationRow(options.database, integrationId);
+    if (row?.type === 'notification') {
+      throw new NotFoundError(`integration ${integrationId}`);
+    }
+  };
+
   const actorOf = (request: FastifyRequest): { userId: string } => {
     const actor = request.actor;
     if (actor === undefined) {
@@ -435,6 +453,14 @@ export const registerOnboardingRoutes = async (
     async (request, reply) => {
       const key = requireIdempotencyKey(request);
       const actor = actorOf(request);
+      if (request.body.type === 'notification') {
+        // TD-039 decision 1: a channel's credential is pasted, never named, and it has its own door.
+        throw new HttpError(
+          400,
+          'notification_channel_not_here',
+          'a personal notification channel is created under /api/org/notification-channels, where its credential is pasted once; this endpoint configures the integrations a project binds',
+        );
+      }
       const digest = await idempotencyGuard(options.database, {
         userId: actor.userId,
         action: 'integration.create',
@@ -542,7 +568,7 @@ export const registerOnboardingRoutes = async (
        * same question without constructing anything, and the 409 names the `PATCH` that repairs it.
        */
       const stored = await findIntegrationRow(options.database, integrationId);
-      if (stored === undefined) {
+      if (stored === undefined || stored.type === 'notification') {
         throw new NotFoundError(`integration ${integrationId}`);
       }
       // A retired integration has no credential to probe with and is never loaded (WP-114).
@@ -649,6 +675,7 @@ export const registerOnboardingRoutes = async (
     async (request) => {
       const actor = actorOf(request);
       const integrationId = request.params.integration_id;
+      await refuseNotificationChannel(integrationId);
       const result = await updateIntegrationConfig(options.database, {
         integrationId,
         set: (request.body.config ?? {}) as JsonObject,
@@ -724,6 +751,7 @@ export const registerOnboardingRoutes = async (
       const key = requireIdempotencyKey(request);
       const actor = actorOf(request);
       const integrationId = request.params.integration_id;
+      await refuseNotificationChannel(integrationId);
       const action = 'integration.secrets.write';
       // The digest is over the path's integration and the body: the same refs for another
       // integration under one key is a different request.
@@ -815,6 +843,7 @@ export const registerOnboardingRoutes = async (
     async (request) => {
       const actor = actorOf(request);
       const integrationId = request.params.integration_id;
+      await refuseNotificationChannel(integrationId);
       const result = await retireIntegration(options.database, {
         integrationId,
         audit: {

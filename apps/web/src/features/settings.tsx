@@ -5,8 +5,10 @@
  *
  *  - **Organisation** — *Policies* (the command, autonomy and parallel tasks maximums) and *Notifications*
  *    (quiet hours, digest, the default chat account), the two halves of the organisation settings
- *    document (`features/org-settings.tsx`, `GET/PATCH /api/org`, WP-93), and *Budgets* — BD-010's
- *    organisation caps, `GET/PUT /api/org/budgets` (WP-30);
+ *    document (`features/org-settings.tsx`, `GET/PATCH /api/org`, WP-93), *Notification channels*
+ *    (the administrator's, S-31.1: the personal channels whose credential is pasted once,
+ *    `features/notification-channels.tsx`) and *Budgets* — BD-010's organisation caps,
+ *    `GET/PUT /api/org/budgets` (WP-30);
  *  - **People** — *Users* (`GET /api/org/users`, which needs `org.read`; an administrator also sees
  *    *Invite people*, the one-time invite links of TD-022's 2026-11-26 amendment,
  *    `features/invites.tsx`) and *Linked accounts*
@@ -80,6 +82,14 @@ import { type OrgSettingsSectionId, orgSettingsGroupsFor } from './settings-sect
  */
 const YourAccounts = lazy(async () => ({
   default: (await import('./your-accounts.js')).YourAccounts,
+}));
+
+/**
+ * *Notification channels* (S-31.1) is its own chunk too: an administrator opens it rarely, and it
+ * renders a provider's setup guide through the markdown reader.
+ */
+const NotificationChannels = lazy(async () => ({
+  default: (await import('./notification-channels.js')).NotificationChannels,
 }));
 
 const KeyboardShortcuts = (): ReactElement => {
@@ -306,6 +316,17 @@ const SECTION: Readonly<Record<OrgSettingsSectionId, () => ReactElement>> = {
         description="When the organisation’s own messages are posted, and by which chat account."
       />
       <OrganisationNotifications />
+    </>
+  ),
+  'notification-channels': () => (
+    <>
+      <SettingsSectionHeader
+        title="Notification channels"
+        description="Email, Telegram and Slack direct messages that tell a person about their own task. Each credential is pasted once and never shown again."
+      />
+      <Suspense fallback={<Loading label="Loading notification channels…" />}>
+        <NotificationChannels />
+      </Suspense>
     </>
   ),
   'date-time': () => (

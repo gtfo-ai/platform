@@ -8,11 +8,15 @@
  *
  * ## Four things that are decided rather than incidental
  *
- * **A credential never crosses the API.** `POST /api/integrations` takes `secret_refs` — the
- * **names** of environment variables — and this module reads the value out of the process
- * environment (or its `_FILE` companion, TD-020) and seals it with the same envelope the binding
- * loader opens. So a credential is supplied the way every other one is, by the operator to the
- * process, and the wizard never becomes a place a token is typed into a browser (BD-002).
+ * **A credential never crosses the API** — with one exception, a personal notification channel's
+ * (BD-036; BD-002's and TD-020's 2026-11-30 amendments), whose pasted value reaches
+ * {@link createIntegration} through a request-scoped `SecretSource`
+ * (`notification-channel-queries.ts`) and is sealed by the same envelope. For every other
+ * integration `POST /api/integrations` takes `secret_refs` — the **names** of environment
+ * variables — and this module reads the value out of the process environment (or its `_FILE`
+ * companion, TD-020) and seals it with the same envelope the binding loader opens. So a credential
+ * is supplied the way every other one is, by the operator to the process, and the wizard never
+ * becomes a place a token is typed into a browser (BD-002).
  *
  * **Every command writes a `human_actions` row.** technical/08 § "Rate limits and safety": *"all
  * human actions recorded in `human_actions` and `config_audit`"*. The table is `append_only` in
@@ -1201,16 +1205,9 @@ export const createIntegration = async (
     readonly audit?: HumanActionInput;
   },
 ): Promise<CreateIntegrationResult> => {
-  // S-31.0 (TD-032 decision 1): `notification` is published one release before migration 0125 stores
-  // it, so this build refuses it by name rather than failing at the column (S-31.1 serves it).
+  // A `notification` channel is created here too, by `routes/notification-channels.ts` (S-31.1);
+  // `POST /api/integrations` refuses the type before it reaches this function.
   const type = input.integration.type;
-  if (type === 'notification') {
-    throw new HttpError(
-      400,
-      'invalid_request',
-      'this build cannot store a notification channel yet: personal notification channels arrive with the next release, under /api/org/notification-channels',
-    );
-  }
   assertNoCredentialInConfig(input.integration.config, input.provider);
   // The body over the provider's defaults: a field the body leaves out is judged by the value the
   // provider will use for it (WP-73b, backlog 245).
@@ -1487,6 +1484,7 @@ export const assertBindingItemsWritable = async (
   items: readonly { readonly integrationId: string; readonly config?: JsonObject }[],
   known: readonly {
     readonly id: string;
+    readonly type: IntegrationType;
     readonly provider: string;
     readonly config: JsonObject;
     readonly retiredAt: Date | null;
@@ -1494,6 +1492,7 @@ export const assertBindingItemsWritable = async (
   egress: IntegrationEgressPolicy,
 ): Promise<void> => {
   assertNoRepeatedIntegration(items);
+  assertNoNotificationChannel(items, known);
   const missing = items
     .map((item) => item.integrationId)
     .filter((id) => !known.some((row) => row.id === id));
@@ -1515,6 +1514,29 @@ export const assertBindingItemsWritable = async (
     if (declaresDedicatedRunCredential(provider?.staticRunCredential ?? undefined, row.config)) {
       await assertStaticIntegrationBindable(executor, row.id, projectId, 1);
     }
+  }
+};
+
+/**
+ * **A notification channel is never bound** (TD-039 decision 1): it is the organisation's, it tells
+ * a person about their own task, and nothing a project's pipeline loads may build it. Refused by
+ * name at the binding writer — the bindings `PUT` and the two pre-write reads that share its checks
+ * — so a channel cannot reach `bindings` however its id was learned. `400`, not `404`: the id names
+ * a row this caller may administer, under `/api/org/notification-channels`.
+ */
+export const assertNoNotificationChannel = (
+  items: readonly { readonly integrationId: string }[],
+  known: readonly { readonly id: string; readonly type: IntegrationType }[],
+): void => {
+  const channels = items
+    .map((item) => item.integrationId)
+    .filter((id) => known.some((row) => row.id === id && row.type === 'notification'));
+  if (channels.length > 0) {
+    throw new HttpError(
+      400,
+      'integration_not_bindable',
+      `integration ${channels.join(', ')} is a personal notification channel, which belongs to the organisation and is never bound to a project; it is configured under /api/org/notification-channels`,
+    );
   }
 };
 
@@ -1628,6 +1650,7 @@ export const replaceProjectBindings = async (
       const known = await tx
         .select({
           id: integrations.id,
+          type: integrations.type,
           provider: integrations.provider,
           config: integrations.config,
           retiredAt: integrations.retiredAt,
@@ -1970,7 +1993,7 @@ export interface HumanActionInput {
  * command's transaction the two commit together, and {@link recordHumanAction} gives them a
  * transaction of their own when it is called on the pool.
  */
-const insertHumanAction = async (
+export const insertHumanAction = async (
   executor: Pick<Database, 'insert'>,
   input: HumanActionInput,
 ): Promise<void> => {

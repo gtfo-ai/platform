@@ -142,7 +142,9 @@ export const registerIntegrationRoutes = async (
       },
     },
     async (request) => {
-      const rows = await lists.rows();
+      // TD-039 decision 1: a personal notification channel is served by
+      // `/api/org/notification-channels` alone, never listed here.
+      const rows = (await lists.rows()).filter((row) => row.type !== 'notification');
       const unknown = rows
         .filter((row) => findShippedProvider(row.provider) === undefined)
         .map((row) => row.id);
@@ -194,7 +196,12 @@ export const registerIntegrationRoutes = async (
         response: { 200: integrationProvidersResponseSchema },
       },
     },
-    async () => ({ items: SHIPPED_PROVIDERS.map(toIntegrationProvider) }),
+    // A notification provider is configured under `/api/org/notification-channels` (TD-039).
+    async () => ({
+      items: SHIPPED_PROVIDERS.filter((entry) => entry.type !== 'notification').map(
+        toIntegrationProvider,
+      ),
+    }),
   );
 
   typed.get(
@@ -213,7 +220,8 @@ export const registerIntegrationRoutes = async (
     async (request) => {
       const integrationId = request.params.integration_id;
       const row = await findIntegrationRow(options.database, integrationId);
-      if (row === undefined) {
+      // A notification channel's guide is `/api/org/notification-channels/setup-guides/:provider`.
+      if (row === undefined || row.type === 'notification') {
         throw new NotFoundError(`integration ${integrationId}`);
       }
       const provider = findShippedProvider(row.provider);
@@ -263,7 +271,8 @@ export const registerIntegrationRoutes = async (
     },
     async (request) => {
       const integrationId = request.params.integration_id;
-      if ((await findIntegrationRow(options.database, integrationId)) === undefined) {
+      const row = await findIntegrationRow(options.database, integrationId);
+      if (row === undefined || row.type === 'notification') {
         throw new NotFoundError(`integration ${integrationId}`);
       }
       return {

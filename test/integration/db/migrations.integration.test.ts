@@ -85,8 +85,16 @@ const EXPECTED_TABLES = [
   // WP-80, migration 0057: the non-secret shape of every minted run credential, from which every
   // process compiles a redaction rule for a value only its minter held (TD-012's M5 amendment).
   'minted_credential_shapes',
+  // M31, migration 0125 (TD-039): a person's address on a channel with none of its own, the
+  // Connect-Telegram tokens (hashed), the class x provider choice and the quiet window.
+  'notification_addresses',
+  'notification_link_tokens',
+  'notification_preferences',
+  'notification_quiet_hours',
   'notifications',
   'organizations',
+  // M31, migration 0125: one decided personal notification per (user, channel, cause, class).
+  'personal_notifications',
   'platform_migrations',
   'platform_table_policy',
   'price_list',
@@ -315,10 +323,18 @@ describe('migrate on an empty PostgreSQL 18', () => {
       row('knowledge_curations', 'read_write', null),
       // WP-80 (migration 0057): an upsert moves a shape's `expires_at` forward.
       row('minted_credential_shapes', 'read_write', null),
+      // M31 (migration 0125, TD-039): an address turns unreachable, a token is used, a choice and a
+      // window are replaced in place.
+      row('notification_addresses', 'read_write', null),
+      row('notification_link_tokens', 'read_write', null),
+      row('notification_preferences', 'read_write', null),
+      row('notification_quiet_hours', 'read_write', null),
       // WP-32 (migration 0023): the notification outbox. `read_write` because a row is updated
       // twice at most — claimed by a digest, then delivered — and registered rather than defaulted
       // so the "registry lists every table" invariant above stays true.
       row('notifications', 'read_write', null),
+      // M31 (migration 0125): a decided notification's status and `held_until` move in place.
+      row('personal_notifications', 'read_write', null),
       // WP-278 (migration 0097): an administrator's row replaced in place.
       row('project_execution_settings', 'read_write', null),
       // WP-63 (migration 0050): `read_write` because a project's row is replaced on every reading

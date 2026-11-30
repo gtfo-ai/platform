@@ -85,7 +85,7 @@
  * existence of somebody else's command. `findIdempotentAttempt` carries the full argument and what
  * the narrower scope gives up.
  */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, hkdfSync } from 'node:crypto';
 import type { JsonObject } from '@platform/contracts';
 import type { FastifyRequest } from 'fastify';
 import { HttpError } from '../errors.js';
@@ -378,3 +378,38 @@ const canonicalJson = (value: unknown): string => {
   }
   return JSON.stringify(value ?? null);
 };
+
+/**
+ * HKDF's `info` and salt for the key a pasted credential is digested under (TD-039 decision 2,
+ * "`command_idempotency`"). Distinct from the secrets envelope's (`agentic:secrets:envelope:v1`) and
+ * from Better Auth's use of the same variable, so no use's key is another's.
+ */
+const IDEMPOTENCY_SECRET_INFO = 'idempotency-secret-field';
+const IDEMPOTENCY_SECRET_SALT = 'agentic:idempotency:secret-field:salt:v1';
+
+/** `k = HKDF(APP_SECRET_KEY, "idempotency-secret-field")` — derived once per process. */
+export const idempotencySecretKey = (appSecretKey: string): Buffer =>
+  Buffer.from(
+    hkdfSync('sha256', appSecretKey, IDEMPOTENCY_SECRET_SALT, IDEMPOTENCY_SECRET_INFO, 32),
+  );
+
+/**
+ * A request's pasted credential values, each replaced by `HMAC-SHA256(k, value)` — what the
+ * canonical request is digested over in place of the value (TD-039 decision 2).
+ *
+ * **Why keyed, and why not left out.** Leaving the value out of the digest makes a changed password
+ * under a reused `Idempotency-Key` a silent replay of the old one. An unkeyed hash of it would be an
+ * offline-guessable record of the password in `command_idempotency` and `human_actions`. The keyed
+ * one keeps `409 idempotency_key_reused` for a changed value and is useless without the server's
+ * key. Field names stay as they are: they are the provider's declared names, never a credential.
+ */
+export const keyedSecretValues = (
+  key: Buffer,
+  values: Readonly<Record<string, string>>,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(values).map(([field, value]) => [
+      field,
+      `hmac-sha256:${createHmac('sha256', key).update(value, 'utf8').digest('hex')}`,
+    ]),
+  );

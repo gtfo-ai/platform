@@ -983,6 +983,29 @@ export const createFakeBackend = async (port = 0): Promise<FakeBackend> => {
         '/api/org/users': fixtures.orgUsers,
         // TD-022's 2026-11-26 amendment: Settings → Users asks an administrator's invite links.
         '/api/org/users/invites': { items: [] },
+        // S-31.1: one notification provider with a saved channel — never a credential value.
+        '/api/org/notification-channels': {
+          items: [
+            {
+              id: 'fake-notification',
+              display_name: 'Fake notification channel',
+              secret_fields: ['password'],
+              config_fields: [
+                { name: 'host', required: true, account_only: false, kind: 'string', choices: [] },
+              ],
+              channel: {
+                id: fixtures.IDS.integration,
+                provider: 'fake-notification',
+                config: { host: 'mail.example.invalid' },
+                secrets: { password: { set: true, updated_at: '2026-11-30T09:00:00.000Z' } },
+                health: { status: 'unknown', checked_at: null, detail: null },
+                created_at: '2026-11-30T09:00:00.000Z',
+                updated_at: '2026-11-30T09:00:00.000Z',
+                retired_at: null,
+              },
+            },
+          ],
+        },
         '/api/org/audit': fixtures.audit,
         // S-23.6: each newest entry is stamped "now", so the fleet reads as working in a browser
         // whose clock is not the fixtures' (a stale one reads as stuck, which is a different test).

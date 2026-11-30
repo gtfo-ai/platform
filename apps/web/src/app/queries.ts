@@ -1065,6 +1065,71 @@ export const useOrgInvites = (enabled: boolean) => {
   });
 };
 
+/**
+ * The personal notification channels (S-31.1) — admin-only on the server, so asked only for an
+ * administrator. A credential reads `{set, updated_at}`; no answer ever carries a value.
+ */
+export const useNotificationChannels = (enabled: boolean) => {
+  const { endpoints } = useServices();
+  return useQuery({
+    queryKey: [...queryKeys.notificationChannels],
+    queryFn: () => endpoints.notificationChannels(),
+    enabled,
+    retry: false,
+  });
+};
+
+/** A notification provider's setup guide, read when the person opens it. */
+export const useNotificationSetupGuide = (provider: string, enabled: boolean) => {
+  const { endpoints } = useServices();
+  return useQuery({
+    queryKey: [...queryKeys.notificationSetupGuide(provider)],
+    queryFn: () => endpoints.notificationSetupGuide(provider),
+    enabled,
+    retry: false,
+    ...FOREVER,
+  });
+};
+
+/**
+ * The notification channels' four commands (S-31.1).
+ *
+ * **No intent key here, on purpose.** `useIntentKeys` holds each intent's variables as the key of a
+ * map until the intent succeeds, and these variables carry a pasted credential — so every save
+ * mints a fresh `Idempotency-Key` instead, and the form keeps no copy after the answer. A
+ * double-click is answered by the button disabling while the request is out; one that slips past is
+ * `409 notification_channel_exists`, never a second channel.
+ */
+export const useNotificationChannelCommands = () => {
+  const { endpoints } = useServices();
+  const queryClient = useQueryClient();
+  const refresh = async (): Promise<void> => {
+    await queryClient.invalidateQueries({ queryKey: [...queryKeys.notificationChannels] });
+  };
+  return {
+    create: useMutation({
+      mutationFn: (input: Parameters<typeof endpoints.createNotificationChannel>[0]) =>
+        endpoints.createNotificationChannel(input),
+      onSettled: refresh,
+    }),
+    update: useMutation({
+      mutationFn: (input: {
+        readonly channelId: string;
+        readonly body: Parameters<typeof endpoints.updateNotificationChannel>[1];
+      }) => endpoints.updateNotificationChannel(input.channelId, input.body),
+      onSettled: refresh,
+    }),
+    retire: useMutation({
+      mutationFn: (channelId: string) => endpoints.retireNotificationChannel(channelId),
+      onSettled: refresh,
+    }),
+    test: useMutation({
+      mutationFn: (channelId: string) => endpoints.testNotificationChannel(channelId),
+      onSettled: refresh,
+    }),
+  };
+};
+
 export const useIntegrations = () => {
   const { endpoints } = useServices();
   return useQuery({
@@ -1519,6 +1584,7 @@ export const useOnboardingCommands = (mint?: MintKey) => {
     }),
     createIntegration: useMutation({
       mutationFn: (input: {
+        // A notification channel is created at `/api/org/notification-channels` (TD-039), never here.
         type: 'task_management' | 'git' | 'communication' | 'logs' | 'errors';
         provider: string;
         name: string;

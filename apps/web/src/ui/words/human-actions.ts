@@ -60,6 +60,11 @@ export const HUMAN_ACTION_WORDS: Readonly<Record<string, string>> = {
   'integration.secrets.write': 'Replaced a connection’s credentials',
   'integration.retire': 'Removed a connection',
   'integration.test': 'Tested a connection',
+  // Personal notification channels (S-31.1).
+  'notification_channel.create': 'Set up a notification channel',
+  'notification_channel.write': 'Changed a notification channel',
+  'notification_channel.retire': 'Removed a notification channel',
+  'notification_channel.test': 'Tested a notification channel',
   // The organisation and people.
   'org.settings.write': 'Changed the organisation’s policies',
   'org.identity.map': 'Linked a tracker account to a person',

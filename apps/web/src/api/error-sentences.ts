@@ -493,6 +493,17 @@ export const CODE_SENTENCE: Readonly<Record<string, CodeSentence>> = {
   integration_retired:
     'The integration is retired, so it cannot be changed. Create a new one instead.',
   integration_name_retired: 'A retired integration already has that name. Choose another.',
+  integration_not_bindable:
+    'That is a personal notification channel, which belongs to the organisation and is never connected to a project. Choose another integration.',
+  notification_channel_not_here:
+    'Notification channels are set up under Settings → Notification channels, not here. Open that page to add one.',
+  notification_channel_exists:
+    'This kind of notification channel is already set up. Change the existing one instead of adding another.',
+  notification_channel_retired:
+    'This kind of notification channel was removed, and this version cannot add it back yet. Ask the platform’s maintainers.',
+  notification_secret_missing:
+    'A credential this channel needs was left empty. Paste it, then save again.',
+  notification_test_unavailable: NEEDS_WORKERS('test a notification channel'),
   provider_not_shipped:
     'This integration’s provider is not part of this version, so it cannot be changed here. Create one with a provider this version offers.',
   organisation_default_not_communication:

@@ -1404,6 +1404,16 @@ export const startRuntime = async (options: StartRuntimeOptions = {}): Promise<S
       webhooks,
       knowledge: knowledgeCommands,
       onboarding: onboardingCommands,
+      // S-31.1: *Send test* through the process's one executor, over the notification
+      // registrations its registry holds (none ship before S-31.2).
+      notificationChannelTesting:
+        stack === null
+          ? null
+          : {
+              registrations: stack.registry.list('notification') as never,
+              executor: stack.executor,
+              platformRedactor: stack.platformRedactor,
+            },
       shadow: shadowCommands,
       taskStart,
       projectConfig,

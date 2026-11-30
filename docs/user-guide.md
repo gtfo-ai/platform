@@ -2157,7 +2157,7 @@ command records nothing.
 
 **Settings** — the gear in the top bar, also in the account menu — is one page per section, picked from the list on the
 left (on a phone, a one-line menu above the section that names the one you are on) — **Policies ·
-Notifications · Date & time · Budgets · Users · Linked accounts · Integrations · Workers · Audit log · Stuck
+Notifications · Notification channels · Date & time · Budgets · Users · Linked accounts · Integrations · Workers · Audit log · Stuck
 events · Failed background jobs · Instance · Session · Keyboard shortcuts · Your accounts · Password** — grouped as
 *Organisation*, *People*, *Admin*, *Operations* and *Personal*. **Opening Settings opens the first
 section your role may change**: *Policies* for an administrator, *Budgets* for a maintainer,
@@ -2166,7 +2166,7 @@ section your role may change**: *Policies* for an administrator, *Budgets* for a
 Settings**, rather than showing another section in its place. A section that changes something has **one Save** at its
 foot: it stays disabled (*Nothing has changed.*) until you change something, and it saves only what
 you changed. *Keyboard shortcuts* is the exception — it applies as you pick it, and is kept in this
-browser only. *Linked accounts*, *Stuck events* and *Failed background jobs* are an administrator's
+browser only. *Notification channels*, *Linked accounts*, *Stuck events* and *Failed background jobs* are an administrator's
 and are shown to an administrator only, *Integrations* and the *Audit log* to a maintainer or an
 administrator; anybody else who opens one of their addresses lands where *Settings* does.
 *Workers*, *Instance* and the *Personal* sections are everybody's.
@@ -2177,6 +2177,19 @@ administrator; anybody else who opens one of their addresses lands where *Settin
 *New integration* and *Add a worker* wizards take the whole page for their own steps);
 `/settings/integrations` and the like take you there too.
 
+- **Notification channels** (an administrator's) — the channels that tell a person about their own
+  task: email over SMTP, a Telegram bot, Slack direct messages. **One card per kind this version
+  ships** — and none ships yet: the cards arrive with email, Telegram and Slack in the next versions,
+  and until then the section says so. On a card: the channel's settings, each **credential** field
+  (the SMTP password, the bot token) with whether it is **set** and since when, **Save**, **Send
+  test**, **Remove** and **Setup guide**, which opens that kind's guide on the card in one click.
+  **A credential is pasted once and never shown again** — the field is always empty, it empties
+  itself after you save (whether the save worked or not), and leaving it empty on a saved channel
+  keeps the saved value; to change it, paste a new one. Every host a channel names must be on the
+  instance's allowed hosts, or the save is refused saying so (the operator guide, *Integrations*).
+  **Send test** asks the provider whether the credential works and shows its answer, with any
+  credential in it blanked out. **Remove** asks first, destroys the credential and keeps the record
+  for the audit log; this version cannot add the same kind of channel back afterwards.
 - **Date & time** — the organisation's **Clock**: *24-hour* (*15:05*), which is what every screen
   shows until somebody changes it, or *12-hour (AM/PM)* (*3:05 PM*). It changes how every date and
   time in the platform reads, for everybody, in each reader's own time zone; an administrator's.

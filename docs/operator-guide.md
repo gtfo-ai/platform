@@ -778,7 +778,8 @@ An integration is created once for the organisation (a credential and a host), a
 each project that uses it. Nothing here is edited on disk: the wizard in the browser does it, and
 the [user guide](user-guide.md) walks through it. What the operator owns is the credential.
 
-**A credential never crosses the API.** `POST /api/integrations` takes, for each secret field, the
+**A credential never crosses the API** — except a personal notification channel's, below.
+`POST /api/integrations` takes, for each secret field, the
 *name of an environment variable* that the server reads and seals itself
 ([TD-020](decisions/technical/TD-020-configuration-and-env-naming.md),
 [BD-002](decisions/business/BD-002-open-source-build-in-public.md)). So the flow is:
@@ -826,6 +827,19 @@ admit `api.gitlab.example.com`, and a Loki on `https://loki.example.test:3100` i
 `loki.example.test`. Write an internationalised host
 in punycode. A single `*` declares the list open, which is a thing to type on purpose. What the list
 does *not* check is where a declared host resolves: it is an allow-list of names, not of addresses.
+
+**Personal notification channels are the one exception, and the list still applies**
+([BD-036](decisions/business/BD-036-personal-notifications.md), BD-002's and TD-020's 2026-11-30
+amendments). An administrator configures each channel — email over SMTP, a Telegram bot, Slack
+direct messages — under *Settings → Notification channels* and **pastes** its credential (the SMTP
+password, the bot token) once. It is sealed with `APP_SECRET_KEY` in that request, by the same
+envelope, and is never readable again: the screen and `GET /api/org/notification-channels` say
+*set* and when, nothing more. There is no environment variable and no `_FILE` form for it, and
+`APP_INTEGRATION_SECRET_ENV` does not apply. **`APP_INTEGRATION_HOSTS` does, without exemption**:
+declare the SMTP server's host, and `api.telegram.org` or `slack.com` for those channels, or the save
+is refused `403 integration_host_not_permitted`. One channel per kind; removing one destroys its
+credential and keeps its row for the audit (this version cannot add the same kind back afterwards).
+No channel kind ships in this version yet — they arrive with S-31.2–S-31.4.
 
 **Upgrading an instance that already has integrations**: add this variable before you restart, or
 every provider call — including the pipeline's — is refused until you do. The refusal names the host,

@@ -13,6 +13,7 @@ export * from './events.js';
 export * from './execution.js';
 export * from './identity.js';
 export * from './knowledge.js';
+export * from './notifications.js';
 export * from './pipeline.js';
 export * from './platform.js';
 export * from './stats.js';

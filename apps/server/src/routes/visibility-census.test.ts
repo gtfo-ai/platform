@@ -113,6 +113,31 @@ const VISIBILITY_CLASSES: Readonly<Record<string, Classified>> = {
     class: 'unchanged',
     why: 'names no project (item 5)',
   },
+  // S-31.1 (TD-039 decision 1): a notification channel is org-scoped and names no project.
+  'GET /api/org/notification-channels': {
+    class: 'unchanged',
+    why: 'admin-only, org-scoped: names no project (item 5)',
+  },
+  'POST /api/org/notification-channels': {
+    class: 'unchanged',
+    why: 'admin-only, org-scoped: names no project (item 5)',
+  },
+  'PATCH /api/org/notification-channels/:channel_id': {
+    class: 'unchanged',
+    why: 'admin-only, org-scoped: names no project (item 5)',
+  },
+  'DELETE /api/org/notification-channels/:channel_id': {
+    class: 'unchanged',
+    why: 'admin-only, org-scoped: names no project (item 5)',
+  },
+  'POST /api/org/notification-channels/:channel_id/test': {
+    class: 'unchanged',
+    why: 'admin-only, org-scoped: names no project (item 5)',
+  },
+  'GET /api/org/notification-channels/setup-guides/:provider': {
+    class: 'unchanged',
+    why: 'admin-only, org-scoped: names no project (item 5)',
+  },
   'GET /api/org/dead-letters': { class: 'unchanged', why: 'admin-only (item 5)' },
   'POST /api/org/dead-letters/:position/requeue': {
     class: 'unchanged',

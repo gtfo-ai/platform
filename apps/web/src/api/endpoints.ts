@@ -45,6 +45,7 @@ import {
   createIdentityMappingRequestSchema,
   createIntegrationRequestSchema,
   createInviteRequestSchema,
+  createNotificationChannelRequestSchema,
   createProjectRequestSchema,
   createTaskRequestSchema,
   deadLettersResponseSchema,
@@ -81,6 +82,8 @@ import {
   manualJobsSeenResponseSchema,
   myIdentityListSchema,
   myTaskLimitResponseSchema,
+  notificationChannelsResponseSchema,
+  notificationChannelWriteResponseSchema,
   orgAuditResponseSchema,
   orgModelsResponseSchema,
   orgSettingsResponseSchema,
@@ -89,6 +92,7 @@ import {
   orgUsersResponseSchema,
   ownerCandidatesResponseSchema,
   patchIntegrationRequestSchema,
+  patchNotificationChannelRequestSchema,
   patchOrgSettingsRequestSchema,
   patchOrgSettingsResponseSchema,
   pauseTaskRequestSchema,
@@ -115,6 +119,7 @@ import {
   resealIntegrationSecretsResponseSchema,
   resumeTaskRequestSchema,
   retireIntegrationResponseSchema,
+  retireNotificationChannelResponseSchema,
   retryRunRequestSchema,
   retryStageRequestSchema,
   retryStageResponseSchema,
@@ -155,6 +160,7 @@ import {
   taskLimitResponseSchema,
   tasksResponseSchema,
   testIntegrationResponseSchema,
+  testNotificationChannelResponseSchema,
   ticketSearchResponseSchema,
   ticketStatusesResponseSchema,
   updateProjectConfigRequestSchema,
@@ -196,6 +202,36 @@ export interface Endpoints {
   ) => Promise<z.output<typeof inviteCreatedSchema>>;
   /** `POST /api/org/users/invites/:id/revoke`. */
   readonly revokeInvite: (inviteId: string) => Promise<z.output<typeof inviteSummarySchema>>;
+  /**
+   * `GET /api/org/notification-channels` — one entry per shipped notification provider and its
+   * channel (S-31.1); a credential reads `{set, updated_at}`, never a value. Admin.
+   */
+  readonly notificationChannels: () => Promise<z.output<typeof notificationChannelsResponseSchema>>;
+  /**
+   * `POST /api/org/notification-channels` — the one request that carries a pasted credential
+   * (BD-036). Under the caller's intent key, so a double submit is one channel.
+   */
+  readonly createNotificationChannel: (
+    body: z.input<typeof createNotificationChannelRequestSchema>,
+    idempotencyKey?: string,
+  ) => Promise<z.output<typeof notificationChannelWriteResponseSchema>>;
+  /** `PATCH /api/org/notification-channels/:id` — a credential left out keeps its value. */
+  readonly updateNotificationChannel: (
+    channelId: string,
+    body: z.input<typeof patchNotificationChannelRequestSchema>,
+  ) => Promise<z.output<typeof notificationChannelWriteResponseSchema>>;
+  /** `DELETE /api/org/notification-channels/:id` — retire: credentials destroyed. */
+  readonly retireNotificationChannel: (
+    channelId: string,
+  ) => Promise<z.output<typeof retireNotificationChannelResponseSchema>>;
+  /** `POST /api/org/notification-channels/:id/test` — the administrator's *Send test*. */
+  readonly testNotificationChannel: (
+    channelId: string,
+  ) => Promise<z.output<typeof testNotificationChannelResponseSchema>>;
+  /** `GET /api/org/notification-channels/setup-guides/:provider` — the provider's guide. */
+  readonly notificationSetupGuide: (
+    provider: string,
+  ) => Promise<z.output<typeof setupGuideResponseSchema>>;
   /**
    * `GET /api/org/identities` — who each provider account is (WP-31's route, WP-43's screen). The
    * list is what turns a click in Slack or a comment in Jira from `unmapped_identity` into a person.
@@ -841,6 +877,34 @@ export const createEndpoints = (client: ApiClient): Endpoints => {
     revokeInvite: (inviteId) =>
       client.command(`/api/org/users/invites/${seg(inviteId)}/revoke`, {
         schema: inviteSummarySchema,
+      }),
+    notificationChannels: () =>
+      client.get('/api/org/notification-channels', { schema: notificationChannelsResponseSchema }),
+    createNotificationChannel: (body, idempotencyKey) =>
+      client.command('/api/org/notification-channels', {
+        schema: notificationChannelWriteResponseSchema,
+        body: createNotificationChannelRequestSchema.parse(body),
+        idempotent: true,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      }),
+    updateNotificationChannel: (channelId, body) =>
+      client.command(`/api/org/notification-channels/${seg(channelId)}`, {
+        method: 'PATCH',
+        schema: notificationChannelWriteResponseSchema,
+        body: patchNotificationChannelRequestSchema.parse(body),
+      }),
+    retireNotificationChannel: (channelId) =>
+      client.command(`/api/org/notification-channels/${seg(channelId)}`, {
+        method: 'DELETE',
+        schema: retireNotificationChannelResponseSchema,
+      }),
+    testNotificationChannel: (channelId) =>
+      client.command(`/api/org/notification-channels/${seg(channelId)}/test`, {
+        schema: testNotificationChannelResponseSchema,
+      }),
+    notificationSetupGuide: (provider) =>
+      client.get(`/api/org/notification-channels/setup-guides/${seg(provider)}`, {
+        schema: setupGuideResponseSchema,
       }),
     orgIdentities: () => client.get('/api/org/identities', { schema: identityMappingListSchema }),
     identityCandidates: () =>

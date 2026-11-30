@@ -557,6 +557,107 @@ export const testIntegrationResponseSchema = z.strictObject({
   ),
 });
 
+// ── Personal notification channels (BD-036, TD-039 decision 2) ──────────────
+
+/**
+ * The longest credential value a notification channel accepts (TD-039 decision 2). A value past it
+ * is a 400 whose body carries the field's path and zod's message only, never the value.
+ */
+export const NOTIFICATION_SECRET_MAX_CHARS = 4096;
+
+/**
+ * A pasted credential **value** — the one place an integration credential crosses this API
+ * (BD-002's and TD-020's 2026-11-30 amendments). Never echoed, logged, audited or read back: it is
+ * sealed into `secrets` in the request's transaction, and every read answers `{set, updated_at}`.
+ */
+export const notificationSecretValueSchema = z.string().min(1).max(NOTIFICATION_SECRET_MAX_CHARS);
+
+/** Credential field → pasted value. A field the provider does not declare is refused. */
+export const notificationSecretsSchema = z.record(
+  z.string().min(1).max(64),
+  notificationSecretValueSchema,
+);
+
+/** Whether a credential field holds a sealed value, and since when — never the value. */
+export const notificationSecretStateSchema = z.strictObject({
+  set: z.boolean(),
+  updated_at: isoDateTimeSchema.nullable(),
+});
+
+/** One configured channel, as an administrator reads it: non-secret configuration only. */
+export const notificationChannelSchema = z.strictObject({
+  id: idSchema,
+  provider: nonEmptyStringSchema,
+  config: jsonObjectSchema,
+  /** Every declared credential field, `set: false` for one with no sealed value. */
+  secrets: z.record(nonEmptyStringSchema, notificationSecretStateSchema),
+  /** The last *Send test*'s verdict, its detail redacted; `unknown` before the first. */
+  health: integrationSummarySchema.shape.health,
+  created_at: isoDateTimeSchema,
+  updated_at: isoDateTimeSchema,
+  /** When DELETE retired it (credentials destroyed, row kept for the audit); `null` while live. */
+  retired_at: isoDateTimeSchema.nullable(),
+});
+
+/** One shipped notification provider and its channel, if one was ever saved. */
+export const notificationChannelProviderSchema = z.strictObject({
+  id: nonEmptyStringSchema,
+  display_name: nonEmptyStringSchema,
+  secret_fields: z.array(nonEmptyStringSchema),
+  config_fields: z.array(integrationProviderConfigFieldSchema),
+  channel: notificationChannelSchema.nullable(),
+});
+
+/** `GET /api/org/notification-channels` — one entry per shipped notification provider. */
+export const notificationChannelsResponseSchema = z.strictObject({
+  items: z.array(notificationChannelProviderSchema),
+});
+
+/** `POST /api/org/notification-channels` — the provider, its configuration, its credentials. */
+export const createNotificationChannelRequestSchema = z.strictObject({
+  provider: nonEmptyStringSchema,
+  config: jsonObjectSchema.optional(),
+  secrets: notificationSecretsSchema,
+});
+
+/**
+ * `PATCH /api/org/notification-channels/:id` — `config` sets keys, `remove` deletes them, and a
+ * credential field in `secrets` replaces its sealed value. **A field left out keeps its value**
+ * (TD-039 decision 2: omit = keep); an empty value is refused, never read as "clear".
+ */
+export const patchNotificationChannelRequestSchema = z
+  .strictObject({
+    config: jsonObjectSchema.optional(),
+    remove: z.array(nonEmptyStringSchema).optional(),
+    secrets: notificationSecretsSchema.optional(),
+  })
+  .refine(
+    (body) => body.config !== undefined || body.remove !== undefined || body.secrets !== undefined,
+    { message: 'send `config`, `remove`, `secrets` or several' },
+  );
+
+/** What a create or a change answers: the channel, and whether this request performed it. */
+export const notificationChannelWriteResponseSchema = z.strictObject({
+  channel: notificationChannelSchema,
+  /** `false` when the `Idempotency-Key` had already performed this request: nothing was sealed. */
+  performed: z.boolean(),
+});
+
+/** `DELETE /api/org/notification-channels/:id` — retire: credentials destroyed, row kept. */
+export const retireNotificationChannelResponseSchema = z.strictObject({
+  channel: notificationChannelSchema,
+  destroyed_secrets: z.int().nonnegative(),
+  performed: z.boolean(),
+});
+
+/** `POST /api/org/notification-channels/:id/test` — the admin's *Send test* (TD-039 decision 8). */
+export const testNotificationChannelResponseSchema = z.strictObject({
+  ok: z.boolean(),
+  checked_at: isoDateTimeSchema,
+  /** One line, redacted with the channel's own credentials; render it as text. */
+  detail: z.string(),
+});
+
 // ── Projects and configuration ───────────────────────────────────────────────
 
 /** A key a configuration layer states that the platform does not apply, with the reason. */
@@ -4495,6 +4596,20 @@ export type IntegrationCurrentHealth = z.infer<typeof integrationCurrentHealthSc
 export type IntegrationUser = z.infer<typeof integrationUserSchema>;
 export type IntegrationsResponse = z.infer<typeof integrationsResponseSchema>;
 export type CreateIntegrationRequest = z.infer<typeof createIntegrationRequestSchema>;
+export type NotificationChannel = z.infer<typeof notificationChannelSchema>;
+export type NotificationChannelProvider = z.infer<typeof notificationChannelProviderSchema>;
+export type NotificationChannelsResponse = z.infer<typeof notificationChannelsResponseSchema>;
+export type CreateNotificationChannelRequest = z.infer<
+  typeof createNotificationChannelRequestSchema
+>;
+export type PatchNotificationChannelRequest = z.infer<typeof patchNotificationChannelRequestSchema>;
+export type NotificationChannelWriteResponse = z.infer<
+  typeof notificationChannelWriteResponseSchema
+>;
+export type RetireNotificationChannelResponse = z.infer<
+  typeof retireNotificationChannelResponseSchema
+>;
+export type TestNotificationChannelResponse = z.infer<typeof testNotificationChannelResponseSchema>;
 export type TestIntegrationResponse = z.infer<typeof testIntegrationResponseSchema>;
 export type IntegrationProviderConfigField = z.infer<typeof integrationProviderConfigFieldSchema>;
 export type IntegrationProvider = z.infer<typeof integrationProviderSchema>;

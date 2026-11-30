@@ -62,6 +62,13 @@ export const ORG_SETTINGS_GROUPS = [
     sections: [
       { id: 'policies', label: 'Policies', changeableFrom: 'admin' },
       { id: 'notifications', label: 'Notifications', changeableFrom: 'admin' },
+      // S-31.1: the personal notification channels — admin-only, as every route of them is.
+      {
+        id: 'notification-channels',
+        label: 'Notification channels',
+        minRole: 'admin',
+        changeableFrom: 'admin',
+      },
       // S-28.21: how every screen writes a time of day (24-hour unless an administrator says 12).
       { id: 'date-time', label: 'Date & time', changeableFrom: 'admin' },
       { id: 'budgets', label: 'Budgets', changeableFrom: 'maintainer' },

@@ -48,8 +48,12 @@ export const SCHEMA_GUARD_VERSION = 2;
  * first `lease_expired` of a stage entry now **re-plan** the entry (`task_stages.usage_limited_runs`,
  * `lost_runs`). A build before it escalates both, and its stranded-stage recovery would escalate an
  * entry this build left re-planning.
+ *
+ * **5 since S-31.1** (migration 0125, `raises-rollback-floor`): an `integrations` row may be of type
+ * `notification`, which a build before it cannot parse (`integrationTypeSchema`), so its integrations
+ * list would fail on the first channel an admin saved.
  */
-export const ROLLBACK_FLOOR = 4;
+export const ROLLBACK_FLOOR = 5;
 
 const pgBossManifestSchema = z.object({
   pgboss: z.object({ schema: z.number().int().positive() }),

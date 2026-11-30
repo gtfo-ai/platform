@@ -33,9 +33,8 @@ export interface ValueAheadOfStorage {
 /** PostgreSQL enum type name → the values declared ahead of it, in contract order. */
 export const CONTRACTS_AHEAD_OF_STORAGE: Readonly<Record<string, readonly ValueAheadOfStorage[]>> =
   {
-    // Empty from WP-285 (migration 0100 appended `rate_limited`, TD-031 decision 11) until S-31.0:
-    // a personal notification channel's type (TD-039 decision 1), stored by S-31.1's migration 0125.
-    integration_type: [{ value: 'notification', emptiedBy: 'S-31.1' }],
+    // Empty since S-31.1: migration 0125 appended `notification` to `integration_type`, the value
+    // S-31.0 declared ahead (TD-039 decision 1); before it, since WP-285 stored `rate_limited`.
   };
 
 /** A declaration this module cannot honour: the value is missing, or not a tail. */

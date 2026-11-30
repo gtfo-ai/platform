@@ -1156,6 +1156,40 @@ describe('the client’s endpoint list against the server’s router', () => {
     }
   }, 15_000);
 
+  // S-31.1 (TD-039 decisions 1–2): the notification channels' six routes, named positively, each
+  // refusing an anonymous caller by its own method with no body — guarded in `preValidation`, so a
+  // guard that slipped to `preHandler` would answer the body's shape (400) instead.
+  it('names the notification channel paths and refuses an anonymous caller on each (S-31.1)', async () => {
+    const paths = clientPaths(
+      coreClientFiles().map((path) => ({
+        path,
+        source: readSource(path),
+      })),
+    );
+    for (const path of [
+      '/api/org/notification-channels',
+      '/api/org/notification-channels/{}',
+      '/api/org/notification-channels/{}/test',
+      '/api/org/notification-channels/setup-guides/{}',
+    ]) {
+      expect(paths).toContain(path);
+    }
+    for (const [method, url] of [
+      ['GET', '/api/org/notification-channels'],
+      ['POST', '/api/org/notification-channels'],
+      ['PATCH', `/api/org/notification-channels/${PROBE_ID}`],
+      ['DELETE', `/api/org/notification-channels/${PROBE_ID}`],
+      ['POST', `/api/org/notification-channels/${PROBE_ID}/test`],
+      ['GET', '/api/org/notification-channels/setup-guides/fake-notification'],
+    ] as const) {
+      const response = await app.inject({ method, url });
+      const body = response.json() as ApiErrorBody;
+      expect(`${method} ${url} ${response.statusCode} ${body.error?.code ?? ''}`).toBe(
+        `${method} ${url} 401 unauthenticated`,
+      );
+    }
+  }, 15_000);
+
   it('refuses an anonymous caller on every served path that is not deliberately public', async () => {
     const paths = clientPaths(
       coreClientFiles().map((path) => ({

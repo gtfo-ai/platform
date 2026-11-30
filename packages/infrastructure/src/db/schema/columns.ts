@@ -21,3 +21,13 @@ export const tsvector = customType<{ data: string }>({
 export const xid8 = customType<{ data: string }>({
   dataType: () => 'xid8',
 });
+
+/**
+ * A local time of day (`time`, migration 0125's quiet hours), spelled as PostgreSQL's catalogue
+ * reports it — `format_type` answers `time without time zone`, which Drizzle's own `time()` spells
+ * `time`, so the schema-parity test would read the two as different types. The driver hands it over
+ * as `HH:MM:SS` text.
+ */
+export const localTime = customType<{ data: string; driverData: string }>({
+  dataType: () => 'time without time zone',
+});

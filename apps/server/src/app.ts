@@ -68,7 +68,14 @@ import {
   redaction as redactionAdapters,
   secrets as secretAdapters,
 } from '@platform/infrastructure';
-import { type FastifyBaseLogger, type FastifyInstance, fastify, LogController } from 'fastify';
+import {
+  type FastifyBaseLogger,
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  fastify,
+  LogController,
+} from 'fastify';
 import {
   jsonSchemaTransform,
   serializerCompiler,
@@ -191,6 +198,10 @@ import { type IntegrationRoutesOptions, registerIntegrationRoutes } from './rout
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerKbRoutes } from './routes/kb.js';
 import { type IdentityLinkCommands, registerMeIdentityRoutes } from './routes/me-identities.js';
+import {
+  type NotificationChannelTesting,
+  registerNotificationChannelRoutes,
+} from './routes/notification-channels.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { type ReadinessReport, registerOpsRoutes } from './routes/ops.js';
 import { registerOrgRoutes } from './routes/org.js';
@@ -295,6 +306,12 @@ export interface BuildAppOptions {
    * served either way, because they are database writes this process can always make.
    */
   readonly onboarding: OnboardingCommands | null;
+  /**
+   * *Send test* for a personal notification channel (S-31.1, TD-039 decision 8): the process's one
+   * executor and the notification registrations it can build. Absent or `null`: the channel routes
+   * are served and *Send test* answers `503` by name.
+   */
+  readonly notificationChannelTesting?: NotificationChannelTesting | null;
   /**
    * Shadow mode's batch command (WP-34), or `null` for a process that composed no pipeline.
    *
@@ -528,6 +545,32 @@ export const UNDER_PRESSURE_OPTIONS = {
   pressureHandler: (): undefined => undefined,
 } as const;
 
+/**
+ * The server's one error handler: every thrown value becomes `toApiError`'s wire shape, an
+ * unexpected one is logged with its error at `error` (which the error reporter hears), a refusal at
+ * `info` with its status and code only — never the request's body. Exported so a test that builds a
+ * bare Fastify over a few routes (the notification channels' canary) logs exactly as production does.
+ */
+export const apiErrorHandler = (
+  error: unknown,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): FastifyReply => {
+  const mapped = toApiError(error, String(request.id));
+  if (mapped.unexpected) {
+    request.log.error(
+      { err: error, route: routeLabel(request.routeOptions.url) },
+      'request failed',
+    );
+  } else {
+    request.log.info(
+      { status_code: mapped.statusCode, code: mapped.body.error.code },
+      'request refused',
+    );
+  }
+  return reply.status(mapped.statusCode).send(mapped.body);
+};
+
 export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstance> => {
   const { config } = options;
   const capabilities = roleCapabilities(config.role);
@@ -674,21 +717,7 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
     );
   });
 
-  app.setErrorHandler((error, request, reply) => {
-    const mapped = toApiError(error, String(request.id));
-    if (mapped.unexpected) {
-      request.log.error(
-        { err: error, route: routeLabel(request.routeOptions.url) },
-        'request failed',
-      );
-    } else {
-      request.log.info(
-        { status_code: mapped.statusCode, code: mapped.body.error.code },
-        'request refused',
-      );
-    }
-    return reply.status(mapped.statusCode).send(mapped.body);
-  });
+  app.setErrorHandler(apiErrorHandler);
 
   /**
    * The unmatched-path handler, which is also where the SPA is served from (WP-15j).
@@ -1165,6 +1194,14 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
       // half is the executor's, and both are needed — this one gives an operator a refusal at the
       // moment they configure the binding, that one covers a row this route never saw.
       integrationHosts: config.integrationHosts,
+    });
+    // S-31.1 (TD-039 decisions 1–2): the personal notification channels' write-only door.
+    await registerNotificationChannelRoutes(app, {
+      database: options.database,
+      visibleProjects,
+      secretKey: config.secretKey,
+      integrationHosts: config.integrationHosts,
+      testing: options.notificationChannelTesting ?? null,
     });
     // WP-34: shadow mode's one command and two reads (product/10:20). The eight database functions
     // are bound here so the route module names none of them (`routes/shadow.ts`'s `ShadowQueries`).

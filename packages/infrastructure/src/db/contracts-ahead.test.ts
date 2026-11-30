@@ -42,12 +42,10 @@ describe('CONTRACTS_AHEAD_OF_STORAGE', () => {
     }
   });
 
-  it('declares only notification, which S-31.1 stores (TD-039 decision 1, S-31.0)', () => {
-    expect(CONTRACTS_AHEAD_OF_STORAGE).toEqual({
-      integration_type: [{ value: 'notification', emptiedBy: 'S-31.1' }],
-    });
+  it('declares nothing since S-31.1 stored notification (TD-039 decision 1, migration 0125)', () => {
+    expect(CONTRACTS_AHEAD_OF_STORAGE).toEqual({});
     expect(integrationTypeSchema.options.at(-1)).toBe('notification');
-    expect(pgEnumValues('integration_type')).not.toContain('notification');
+    expect(pgEnumValues('integration_type')?.at(-1)).toBe('notification');
     // WP-285's row stays stored and undeclared.
     expect(runTerminalReasonSchema.options.at(-1)).toBe('rate_limited');
     expect(pgEnumValues('run_terminal_reason')?.at(-1)).toBe('rate_limited');

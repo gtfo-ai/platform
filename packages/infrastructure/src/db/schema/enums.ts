@@ -18,6 +18,8 @@ export const integrationTypeEnum = pgEnum('integration_type', [
   'communication',
   'logs',
   'errors',
+  // Migration 0125 (TD-039 decision 1): a personal notification channel, org-scoped, never bound.
+  'notification',
 ]);
 export const providerModeEnum = pgEnum('provider_mode', ['api', 'local']);
 export const autonomyLevelEnum = pgEnum('autonomy_level', [
