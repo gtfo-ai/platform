@@ -43,6 +43,8 @@ export type PersonalNotificationReason =
   | 'no_address'
   /** The provider refused the recipient before (a Telegram user who blocked the bot). */
   | 'unreachable'
+  /** Slack DM: the channel's workspace is no longer the organisation's Slack account's. */
+  | 'workspace_mismatch'
   /** The person turned this class off on this channel after the row was decided. */
   | 'disabled'
   /** The recovery pass re-enqueued it once and it still has no outcome. */

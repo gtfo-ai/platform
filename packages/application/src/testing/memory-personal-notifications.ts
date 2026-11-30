@@ -225,6 +225,8 @@ export interface MemoryPersonalChannels extends PersonalChannels {
   readonly delivered: readonly MemoryPersonalMessage[];
   /** Scripts the next sends of a channel to throw (`unavailable`, or `forbidden` for the recipient). */
   fail(channelId: Id, failure: 'unavailable' | 'forbidden' | 'invalid_request' | null): void;
+  /** Scripts a channel's `recipientScopeRefusal` (Slack DM's workspace re-check); `null` clears it. */
+  refuseScope(channelId: Id, reason: 'workspace_mismatch' | null): void;
   /** How every channel addresses a person. @default 'email' */
   recipientKind: NotificationCapabilities['recipientKind'];
 }
@@ -240,12 +242,20 @@ export const createMemoryPersonalChannels = (input: {
 }): MemoryPersonalChannels => {
   const delivered: MemoryPersonalMessage[] = [];
   const failures = new Map<Id, 'unavailable' | 'forbidden' | 'invalid_request'>();
+  const scopes = new Map<Id, 'workspace_mismatch'>();
   const channels: MemoryPersonalChannels = {
     executor: input.executor,
     get delivered() {
       return [...delivered];
     },
     recipientKind: 'email',
+    refuseScope: (channelId, reason) => {
+      if (reason === null) {
+        scopes.delete(channelId);
+      } else {
+        scopes.set(channelId, reason);
+      }
+    },
     fail: (channelId, failure) => {
       if (failure === null) {
         failures.delete(channelId);
@@ -270,6 +280,7 @@ export const createMemoryPersonalChannels = (input: {
             detail: 'memory channel',
             token_expires_at: null,
           }),
+          recipientScopeRefusal: async () => scopes.get(channelId) ?? null,
           send: async (message) => {
             const failure = failures.get(channelId);
             if (failure !== undefined) {

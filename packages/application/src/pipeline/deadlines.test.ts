@@ -2811,6 +2811,24 @@ describe('personal notifications to the task’s owner (S-31.5)', () => {
     ).toEqual({ kind: 'skip', reason: 'unreachable' });
   });
 
+  it('skips a channel whose workspace is no longer the organisation’s, sending nothing (S-31.4 review)', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    harness.personal.channels.refuseScope(CHANNEL, 'workspace_mismatch');
+    await commit(harness, await decide(harness, 'task.question.asked'));
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'skipped',
+      reason: 'workspace_mismatch',
+    });
+    expect(harness.personal.channels.delivered).toHaveLength(0);
+    // The counter moves once the scope holds again: a new owner's row is delivered.
+    harness.personal.channels.refuseScope(CHANNEL, null);
+    await own(harness, SOMEBODY_ELSE, OWNER);
+    await commit(harness, await decide(harness, 'task.question.asked'));
+    expect(harness.personal.channels.delivered).toHaveLength(1);
+  });
+
   it('ends a refused message failed at the third try, and an outage failed at the last try', async () => {
     const { harness } = await askedOnFriday();
     seed(harness);

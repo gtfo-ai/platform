@@ -83,4 +83,13 @@ export interface NotificationChannelPort extends IntegrationPort<NotificationCap
    * that URL in an error.
    */
   readonly send: (message: NotificationMessage) => Promise<NotificationReceipt>;
+  /**
+   * **Is this channel still allowed to address the people the platform knows?** (S-31.5, from the
+   * S-31.4 review) — asked by the `notify_personal` duty before a send, outside any transaction.
+   * `null` is yes; `'workspace_mismatch'` is the Slack DM channel's answer when the workspace its
+   * stored `team_id` names is no longer the organisation's Slack chat account's — a member id linked
+   * in one workspace must never be messaged in another (TD-039 decision 4). Optional: a channel whose
+   * recipients carry no such scope (email, Telegram) does not declare it.
+   */
+  readonly recipientScopeRefusal?: () => Promise<'workspace_mismatch' | null>;
 }

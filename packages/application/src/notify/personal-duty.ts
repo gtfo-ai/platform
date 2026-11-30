@@ -21,6 +21,8 @@
  *  5. **The condition still holds** — `no_longer_waiting`: the task is still escalated; the
  *     question still open; the approval still pending; the reminder's aggregate still waiting; for
  *     `qa_waiting` and `ready_to_merge`, the task is still at that stage, **in the same attempt**.
+ *  5b. **The channel may still address people here** — `workspace_mismatch`: the port's optional
+ *     `recipientScopeRefusal` (Slack DM: its stored workspace is no longer the organisation's).
  *  6. **There is an address** — `email_unverified`, `no_address` or `unreachable`, by what the
  *     channel addresses a person by (`capabilities().recipientKind`), never by its provider id, so
  *     a provider slice adds no branch here.
@@ -292,6 +294,17 @@ export const runPersonalNotification = async (
   const opened = await personal.channels.open(row.channelId);
   if (opened === null) {
     await finish(options, row, 'skipped', 'channel_unavailable');
+    return;
+  }
+  // The channel's own scope re-check (S-31.4's review): a Slack DM channel whose workspace is no
+  // longer the organisation's Slack account's never messages a member id linked in the other one.
+  const scopeRefusal = (await opened.channel.recipientScopeRefusal?.()) ?? null;
+  if (scopeRefusal !== null) {
+    await finish(options, row, 'skipped', scopeRefusal);
+    logger.warn(
+      { notification_id: id, task_id: row.taskId, reason: scopeRefusal },
+      'notify_personal: the channel may not address this person any more, so nothing was sent',
+    );
     return;
   }
   const recipient = await options.unitOfWork.transaction(async (scope) =>
