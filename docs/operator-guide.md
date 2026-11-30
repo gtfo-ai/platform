@@ -1046,6 +1046,33 @@ may ask GitLab to rebase the merge request, which needs push rights on the `agen
 (migration 0119). The platform never approves, never sets auto-merge and never changes a project or
 branch setting; the default is *a person*, so an upgrade changes nothing.
 
+**Whose CI an agent's push runs (M32).** GitLab runs a merge request's pipeline as the identity that
+pushed. For an agent's branch, that is the **run credential's** identity: the bot user of the project
+access token the platform minted, or a static token's user. A job's `CI_JOB_TOKEN` gets *"the same access
+level as the user that triggered the pipeline"*, and reaching another project also needs that project's
+job token allowlist to admit the pulling project
+([GitLab: CI/CD job token](https://docs.gitlab.com/ci/jobs/ci_job_token/)). Suppose a pipeline pulls a base
+image, a package or a template from **another** project, and works in a person's pipeline because that person
+is a member there. On an agent's push it then fails with `insufficient_scope` or `403`, because the agent's
+identity is not a member of that project. The platform's CI gate reports the failure. The repository cannot
+fix it, so check the other project's job token allowlist and give the pipeline's identity access in GitLab:
+
+- **A project access token's bot cannot be given that access.** Its bot user is a member of its own project
+  and *"cannot be … added directly to any other groups or projects"*
+  ([GitLab: project access tokens](https://docs.gitlab.com/user/project/settings/project_access_tokens/)).
+  This is the platform's minted run credential.
+- **A service account can.** A **top-level group** service account *"can be invited to any group or project
+  on the instance"*, and an instance one is added like a person. A *project* service account is confined to
+  its own project. Service accounts exist on every tier, Free included since GitLab 18.11
+  ([GitLab: service accounts API](https://docs.gitlab.com/api/service_accounts/)). Using one's token as the
+  platform's static run credential (`run_credential: static`, section 10) is `[unverified]`; see
+  `docs/TODO.md`.
+- **Or let the pipeline authenticate itself.** A deploy token with `read_registry` reads the images of its
+  project's registry. A group deploy token applies to every project of the group
+  ([GitLab: deploy tokens](https://docs.gitlab.com/user/project/deploy_tokens/)). Store it as a masked CI/CD
+  variable of the pulling project and log in with it before the pull. The pipeline then works the same
+  whoever pushed.
+
 ### The webhook URL
 
 For a provider with an inbound half, an integration's **Setup guide** tab (its page under

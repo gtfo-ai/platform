@@ -2218,6 +2218,43 @@ Rules:
 
 **Order.** S-31.1, then S-31.2–S-31.5 in parallel, with the provider slices merged one at a time, then S-31.6. When S-31.5 and one provider are on `main`, deploy to Autix. Then configure that channel there and check that an escalation of the owner's own task reaches the owner and nobody else.
 
+## Milestone M32 — what a pilot taught: a CI failure nobody can fix in the branch, feedback nobody read, tests that ignore their neighbours (architect, 2026-11-30)
+
+A pilot instance reported three things. (1) A merge request pipeline ran as the run credential's bot, which
+could not pull another project's image. The Developer correctly said it could not fix this and pushed
+nothing, three times, and the gate re-read the same failed pipeline each time. About 5.4 USD was spent
+before the `ci_fix` limit stopped it. (2) A person left feedback on a task. It became an event that nothing
+reads, so nobody learned it existed. (3) That feedback said the agent's tests ignored the project's test
+structure. In that repository almost every test file follows one given/when/then helper shape, and no rule
+file says so. The decisions are **TD-040** (with amendments to product/04 S4 and BD-034) and **TD-041**
+(with an amendment to technical/03). The operator guide's GitLab paragraph *Whose CI an agent's push runs* is
+written in the planning PR. S-32.3 needs no decision.
+
+Rules:
+- **No test runs locally.** CI is the verdict.
+- **One migration, in S-32.2: 0126**, additive per TD-032, with its `platform_table_policy` row. A slice that
+  finds a missing column records a BACKLOG line (next free number **1698**) and does not add a second
+  migration without the architect.
+- A slice's PR fixes the docs it makes false and adds its own LEDGER line. That means the user guide's
+  Inbox and task-feedback sentences for S-32.2. For S-32.1, it means product/04's *What the platform does today* line,
+  plus one sentence in the operator guide's *Whose CI an agent's push runs* paragraph: the gate now escalates
+  such a failure after one Developer attempt that changes nothing.
+- **Lanes:** all three slices are parallel-safe. S-32.1 touches `pipeline/` and the pipeline store. S-32.2
+  touches `routes/`, `queries/`, `events/consumption.ts`, a migration and the Inbox. S-32.3 touches
+  `packages/prompts` only. Merge in any order, each rebased on `main`.
+- Out of scope, filed: notifying maintainers of feedback (**Q138**), the Feedback-intake run (BACKLOG 1696),
+  and a Developer's structured "blocked outside the repository" (BACKLOG 1697).
+
+| Slice | Title | Depends | Decision(s) | Acceptance | Risk |
+|---|---|---|---|---|---|
+| **S-32.1** | A CI failure the Developer did not change escalates at once | — | TD-040; product/04 S4 and BD-034 amendments of 2026-11-30 | (1) A `ci_gate` attempt that fails with exactly the signature its immediately preceding attempt returned with, after an attempt of that return's target completed in between, escalates to `needs_human` with outcome `converged` and TD-040's reason. It writes no return and spends no `ci_fix` round (unit, over the memory store). (2) It does **not** fire in three cases, each its own test: the poll and the event settling one attempt; a person's retry of `ci_gate` with no Implementation in between (the gate returns); and the same head failing with different jobs. A hand-back after the escalation returns once more, then escalates again only after another unchanged Developer attempt. (3) The new store read answers the same on PostgreSQL as on the memory store (integration test). `recentStageSignatures` and the code-review rule are unchanged. (4) The brief is TD-040's platform text, followed by that attempt's stored `ImplementationNotes.summary`, cut at 600 characters with the cut announced. An attempt with no notes says so (unit). A secret planted in the Developer's summary goes through the run's settlement (`settleRun`'s artifact redaction) and is absent from `task.escalated.blocker_brief` (integration or the e2e below). (5) Fake-Claude e2e: a Developer that pushes nothing, against a fake CI that keeps answering one failed pipeline, ends in `needs_human` after **one** Developer run, with `task_stages` showing one `returned` and one `failed`/`converged` `ci_gate` row. The existing three-in-a-row case stays green. | low |
+| **S-32.2** | Feedback gets its first reader | — | TD-041; technical/03 amendment of 2026-11-30 | (1) Migration 0126 creates `feedback` as TD-041 item 1 specifies. `migrations:check`, `data-model:check` (with `feedback` removed from `SPECIFIED_NOT_CREATED`) and the Drizzle parity integration test pass. (2) A handler on `feedback.received` inserts one row per event; a redelivery writes nothing. `consumption.ts` names it, and its census passes. Replaying a log that holds two pre-existing feedback events at worker start writes both, and a second start writes nothing (integration). (3) Permissions: `feedback.read` and `feedback.handle` are added at `maintainer`, and the exhaustive role×action test is updated. `GET /api/org/feedback` returns only rows of visible projects where the caller's effective role is maintainer or above, and `unhandled_total` uses the same filter. The test has a member, a project maintainer, an org maintainer narrowed by BD-035 and an admin. A hidden or missing `project_id` gives byte-identical 404s (route tests, plus `pipeline-queries`-style integration cases). (4) `POST /api/feedback/:id/handled` requires `Idempotency-Key` and writes `handled_*` with one `human_actions` row. It answers 404 for a hidden or missing id (identical bodies), 403 below maintainer, and `409 feedback_already_handled` on a second mark; an undo clears the mark. A replay is not a second action. `client-census`, `visibility-census` and `pnpm schemas` are updated. (5) The Inbox shows a **Feedback** filter with its rows only when the read covered a project. Text renders through `ui/untrusted.tsx`, *Mark handled* works from the row, and the shell's Inbox badge adds `unhandled_total` (ui tests: `inbox.test.tsx`, `frame.test.tsx`; `no-html.test.ts` green). (6) The feedback form's confirmation names where feedback goes (ui test), and the user guide says so. | high (authorisation) |
+| **S-32.3** | Tests that look like their neighbours | — | none (prompt change) | (1) `developer/prompt.md`: before writing a test, read the existing tests in the target directory, or the nearest one that has tests. Write the new test in their structure, naming, helpers and fixtures, for example a given/when/then helper shape. If they disagree, follow the dominant shape. A departure is a deviation, recorded in `ImplementationNotes.deviations_from_plan`. (2) `reviewer/prompt.md`: a new test that departs from the dominant structure of its neighbouring tests is a `conventions` finding (`minor` unless the project's rules make it binding). The explanation names a neighbouring file as evidence. (3) New eval cases in `developer/evals/cases.json` and `reviewer/evals/cases.json`. In one, the neighbours use a given/when/then helper that no rule file mentions. In another, the reviewer sees a test in a different shape and must raise `conventions`. A third is a control case: no neighbouring tests, so no finding. `evals.test.ts` holds the cases to the artifact schemas. (4) `ROLE_PROMPT_VERSIONS` is bumped for `developer` and `reviewer`. `prompt-digests.ts` records each new digest, and the unit tier's digest check passes. | low |
+
+**Order.** All three in parallel, merged in any order. When S-32.1 and S-32.2 are on `main`, deploy to the pilot
+instance. Then check that feedback left on a task appears in a maintainer's Inbox with its count, and that
+the next CI failure outside the repository stops after one Developer round.
+
 ## Suggested agent team for the orchestrator
 - **Architect (this role, read-only)** for questions about decisions; **Backend developer** (domain/application/infrastructure), **Integrations developer** (providers + contract tests), **Runner/security developer** (SDK runner, launcher, isolation), **Frontend developer** (SPA), **Prompt engineer** (roles, evals), **Reviewer** (fresh context, security checklist), **Docs writer**. Sequence M1 WPs by dependencies; WP-13 early because the whole runner path depends on it.
 

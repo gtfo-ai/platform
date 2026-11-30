@@ -95,3 +95,21 @@ The product owner asked for the four follow-ups end to end. As built:
 - **A poll-only binding's late result**: no webhook reaches it after the gate parked the task, so its CI-timeout escalation is still resumed by a person (BACKLOG 1663).
 
 Money stays bounded as before: none of these retries starts a paid run that the task's budget does not cap.
+
+## Amendment 2026-11-30 — a failure the agent did not change is an exhausted loop (M32, TD-040)
+
+*Deciders: the orchestrator chose the direction, and the architect settled the rule. The amendment applies this
+decision's own clause, "a loop exhausted after real agent attempts", and does not change it.*
+
+A pilot instance's CI gate failed three times on one pipeline. The cause was outside the repository: the
+pipeline's identity could not pull another project's image. Each time the Developer correctly said only a
+person could fix it, and pushed nothing. The `ci_fix` limit ended the loop after about 5.4 USD and three rounds.
+
+This counts as **a loop exhausted after real agent attempts**: one Developer attempt was made and changed
+nothing, so the next one can only re-read the same pipeline. The gate escalates when two conditions hold.
+Its failure is identical, including the head commit, to the failure its immediately preceding attempt
+returned with. And an Implementation attempt completed in between. A person's retry at the gate never
+counts. A re-run that fails with different jobs never counts. A new push never counts. The rule stays
+within this decision: nothing transient is escalated, because the failure was observed twice across an agent
+attempt that did not change it.
+
