@@ -139,3 +139,52 @@ describe('the Reviewer and the conversation (WP-176 (c))', () => {
     expect(text).toContain("Never a person's thread");
   });
 });
+
+/**
+ * S-32.3: a new test is written the way its neighbouring tests are, and a Reviewer holds it to them.
+ * The eval cases never meet a model here, so these are the checks that fail when the rule is taken
+ * out of the prompt. Whitespace is folded, so re-wrapping a line is not a failure.
+ */
+const folded = (text: string): string => text.replaceAll(/\s+/g, ' ');
+
+describe('the Developer and neighbouring tests (S-32.3 (1))', () => {
+  const text = folded(ROLE_PROMPTS.developer.text);
+
+  it('reads the neighbouring tests first and writes the new one in their structure', () => {
+    expect(text).toContain(
+      'Before you write one, read the existing tests in its directory — or, when it has none, in the nearest directory that has tests',
+    );
+    expect(text).toContain('their structure, naming, helpers and fixtures');
+    expect(text).toContain(
+      'If they build each test from given/when/then helper methods, so does yours, even when no rule file says so.',
+    );
+    expect(text).toContain('Where they disagree, follow the shape most of them use.');
+  });
+
+  it('records a deliberate departure in `deviations_from_plan`, naming the neighbour', () => {
+    expect(text).toContain(
+      'A test you deliberately write in another shape is a deviation: record it in `deviations_from_plan`, naming the neighbouring test file and why.',
+    );
+  });
+});
+
+describe('the Reviewer and neighbouring tests (S-32.3 (2))', () => {
+  const text = folded(ROLE_PROMPTS.reviewer.text);
+
+  it('raises a departure as a `conventions` finding, `minor` unless binding, naming a neighbour', () => {
+    expect(text).toContain('**Does a new test look like its neighbours?**');
+    expect(text).toContain(
+      "is a `conventions` finding, `minor` unless the project's rules make that structure binding. Its `explanation` names a neighbouring test file as evidence.",
+    );
+  });
+
+  it('raises nothing when there are no neighbouring tests', () => {
+    expect(text).toContain(
+      'With no neighbouring tests there is nothing to depart from, and no finding.',
+    );
+  });
+
+  it('does not let the unenforced-style rule suppress the finding', () => {
+    expect(text).toContain("A new test's structure is not formatting");
+  });
+});
