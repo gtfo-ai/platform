@@ -89,12 +89,14 @@ export const runNotificationChannelContract = (suite: {
           }),
         'invalid_request',
       );
-      // Both sides of the bound (checklist item 6): the longest subject is accepted.
-      await port.send({
+      // Both sides of the bound (checklist item 6): the longest subject is accepted — asserted,
+      // so a replayed provider's answer is followed by an assertion (`http-replay.ts`).
+      const receipt = await port.send({
         recipient,
         subject: 'x'.repeat(NOTIFICATION_SUBJECT_MAX_CHARS),
         text: 'x',
       });
+      expect(notificationReceiptSchema.safeParse(receipt).success).toBe(true);
     });
 
     it('refuses a body past the port’s bound rather than cutting it unseen', async () => {

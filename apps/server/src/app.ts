@@ -208,6 +208,7 @@ import { registerInviteRoutes } from './routes/invites.js';
 import { registerKbRoutes } from './routes/kb.js';
 import { emailVerificationCommands, registerMeEmailRoutes } from './routes/me-email.js';
 import { type IdentityLinkCommands, registerMeIdentityRoutes } from './routes/me-identities.js';
+import { registerNotificationAddressRoutes } from './routes/notification-addresses.js';
 import {
   type NotificationChannelTesting,
   registerNotificationChannelRoutes,
@@ -1254,6 +1255,11 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
       },
       channels: options.personalChannels ?? null,
       displayName: (provider) => findShippedProvider(provider)?.displayName ?? provider,
+    });
+    // S-31.3 (TD-039 decision 4): a person's own link to a channel that needs one — Telegram.
+    await registerNotificationAddressRoutes(app, {
+      database: options.database,
+      visibleProjects,
     });
     // WP-34: shadow mode's one command and two reads (product/10:20). The eight database functions
     // are bound here so the route module names none of them (`routes/shadow.ts`'s `ShadowQueries`).

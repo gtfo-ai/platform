@@ -58,6 +58,7 @@ import { lokiProviderRegistration } from './providers/loki/index.js';
 import { sentryProviderRegistration } from './providers/sentry/index.js';
 import { slackProviderRegistration } from './providers/slack/index.js';
 import { smtpProviderRegistration } from './providers/smtp/index.js';
+import { telegramProviderRegistration } from './providers/telegram/index.js';
 import {
   type StaticRunCredentialSupport,
   staticRunCredentialConfigIssues,
@@ -367,6 +368,8 @@ export const SHIPPED_PROVIDERS: readonly ProviderCatalogueEntry[] = [
   ]),
   // S-31.2: a personal notification channel — no project uses it, so it names no use.
   entryOf(smtpProviderRegistration, false, []),
+  // S-31.3: a notification channel — no project uses it, so it names no use (as `smtp`).
+  entryOf(telegramProviderRegistration, false, []),
 ].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 
 /**
@@ -381,7 +384,7 @@ export const catalogueEntryOf = (
 /**
  * The shipped **notification** providers (TD-039 decision 1): served by
  * `/api/org/notification-channels` alone, never by `GET /api/integrations/providers` or the
- * integration create. `smtp` since S-31.2.
+ * integration create. `smtp` since S-31.2, `telegram` since S-31.3; `slack-dm` (S-31.4) joins them.
  */
 export const shippedNotificationProviders = (): readonly ProviderCatalogueEntry[] =>
   SHIPPED_PROVIDERS.filter((entry) => entry.type === 'notification');

@@ -112,6 +112,8 @@ const TOOLING: Readonly<Record<string, AgentTooling | null>> = {
   slack: slackAgentTooling,
   // S-31.2: a notification channel is never handed to an agent (TD-039 decision 2).
   smtp: null,
+  // S-31.3: a notification channel hands a run nothing — no skill, no credential (TD-039 decision 2).
+  telegram: null,
 };
 
 describe('the platform skills, the role table and the provider refs', () => {

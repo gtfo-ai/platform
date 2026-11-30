@@ -62,6 +62,7 @@ import { lokiProviderRegistration } from './loki/index.js';
 import { sentryProviderRegistration } from './sentry/index.js';
 import { slackProviderRegistration } from './slack/index.js';
 import { smtpProviderRegistration } from './smtp/index.js';
+import { telegramProviderRegistration } from './telegram/index.js';
 
 const INTEGRATION_ID = '00000000-0000-4000-8000-0000000000e1';
 const clock = fixedClock('2026-06-01T10:30:00.000Z');
@@ -172,6 +173,18 @@ const CASES: Readonly<Record<string, EgressHostCase>> = {
         redactor: noSecretsRedactor(),
       }),
   },
+  telegram: {
+    // Not `api.telegram.org`: that is the schema's default (S-31.3, a notification channel).
+    configuredHost: 'telegram.example.test',
+    otherHost: 'telegram.other.test',
+    port: (host) =>
+      telegramProviderRegistration.create({
+        integrationId: INTEGRATION_ID,
+        config: { base_url: `https://${host}`, bot_username: 'acme_example_bot' },
+        secrets: { bot_token: '123456:FAKE-telegram-bot-token-0123456789' },
+        redactor: noSecretsRedactor(),
+      }),
+  },
 };
 
 /** Asked of the built object, not of its type: what a new provider gets wrong is the object. */
@@ -235,7 +248,11 @@ describe('every provider’s published egress host', () => {
  */
 describe('a provider’s defaulted base_url at the call', () => {
   const executor = createIntegrationActionExecutor({
-    egress: createIntegrationEgressPolicy(['sentry.example.test', 'slack.example.test']),
+    egress: createIntegrationEgressPolicy([
+      'sentry.example.test',
+      'slack.example.test',
+      'telegram.example.test',
+    ]),
     auditLog: {
       record: async () => {
         throw new Error('a refused call writes no audit row');
@@ -271,6 +288,20 @@ describe('a provider’s defaulted base_url at the call', () => {
             bot_token: 'xoxb-FAKE-bot-token-0123456789',
           }),
           secrets: { bot_token: 'xoxb-FAKE-bot-token-0123456789' },
+          redactor: noSecretsRedactor(),
+        }),
+    ],
+    [
+      'telegram',
+      'api.telegram.org',
+      () =>
+        telegramProviderRegistration.create({
+          integrationId: INTEGRATION_ID,
+          config: telegramProviderRegistration.configSchema.parse({
+            bot_username: 'acme_example_bot',
+            bot_token: '123456:FAKE-telegram-bot-token-0123456789',
+          }),
+          secrets: { bot_token: '123456:FAKE-telegram-bot-token-0123456789' },
           redactor: noSecretsRedactor(),
         }),
     ],

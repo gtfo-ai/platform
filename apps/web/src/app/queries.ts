@@ -15,6 +15,7 @@ import type {
   BusinessInterviewRequest,
   IdentityLinkCodeIssued,
   IdentityLinkConfirmed,
+  TelegramLinkIssued,
 } from '@platform/contracts';
 import {
   type UseQueryResult,
@@ -856,6 +857,44 @@ export const useIdentityLinkState = () => {
     refetchInterval: (query) =>
       query.state.data?.code?.status === 'live' ? LINK_STATE_POLL_MS : false,
     retry: false,
+  });
+};
+
+/**
+ * The caller's link to each notification channel that needs one — Telegram (S-31.3). Asked every
+ * {@link LINK_STATE_POLL_MS} while a *Connect Telegram* link is waiting for the person's `/start`,
+ * because no event announces the link.
+ */
+export const useMyNotificationAddresses = () => {
+  const { endpoints } = useServices();
+  return useQuery({
+    queryKey: [...queryKeys.myNotificationAddresses],
+    queryFn: () => endpoints.myNotificationAddresses(),
+    refetchInterval: (query) =>
+      (query.state.data?.items ?? []).some(
+        (item) => item.pending_until !== null && item.state !== 'linked',
+      )
+        ? LINK_STATE_POLL_MS
+        : false,
+    retry: false,
+  });
+};
+
+/**
+ * *Connect Telegram* (S-31.3): the one-time deep link, answered once. The page keeps it in its own
+ * state; a re-read of the addresses says a link is pending without it.
+ */
+export const useConnectTelegram = (onIssued: (issued: TelegramLinkIssued) => void) => {
+  const { endpoints } = useServices();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => endpoints.connectTelegram(),
+    onSuccess: (issued) => {
+      onIssued(issued);
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: [...queryKeys.myNotificationAddresses] });
+    },
   });
 };
 

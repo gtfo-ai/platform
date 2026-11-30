@@ -87,6 +87,7 @@ import { lokiProviderRegistration } from './loki/index.js';
 import { sentryProviderRegistration } from './sentry/index.js';
 import { slackProviderRegistration } from './slack/index.js';
 import { smtpProviderRegistration } from './smtp/index.js';
+import { telegramProviderRegistration } from './telegram/index.js';
 
 const NOW = '2026-06-01T10:30:00.000Z' as const;
 const clock = fixedClock(NOW);
@@ -134,6 +135,7 @@ const LOKI_TOKEN = 'FAKE-PLANTED-loki-bearer-token-0123456789';
 const SENTRY_TOKEN = 'FAKE-PLANTED-sentry-auth-token-0123456789';
 const SLACK_SIGNING_SECRET = 'FAKE-PLANTED-slack-signing-secret-0123456789';
 const SMTP_PASSWORD = 'FAKE-PLANTED-smtp-password-0123456789';
+const TELEGRAM_TOKEN = '123456:FAKE-PLANTED-telegram-bot-token-0123456789';
 
 const jiraRegistration = createJiraCloudRegistration({
   clock,
@@ -252,6 +254,19 @@ const CASES: Readonly<Record<string, DeliveryKeyCase>> = {
         secrets: { password: SMTP_PASSWORD },
         redactor: noSecretsRedactor(),
       }),
+    delivery: null,
+  },
+  telegram: {
+    planted: TELEGRAM_TOKEN,
+    port: () =>
+      telegramProviderRegistration.create({
+        integrationId: INTEGRATION_ID,
+        config: { bot_username: 'acme_example_bot' },
+        secrets: { bot_token: TELEGRAM_TOKEN },
+        redactor: noSecretsRedactor(),
+      }),
+    // TD-039 decision 7: Telegram's link loop is not an `InboundNormaliser`, so it keys nothing
+    // and writes no `inbox` row (S-31.3).
     delivery: null,
   },
 };

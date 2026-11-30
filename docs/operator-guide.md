@@ -839,7 +839,7 @@ envelope, and is never readable again: the screen and `GET /api/org/notification
 declare the SMTP server's host, and `api.telegram.org` or `slack.com` for those channels, or the save
 is refused `403 integration_host_not_permitted`. One channel per kind; removing one destroys its
 credential and keeps its row for the audit; the same kind can then be set up again, as a new channel.
-**Email (SMTP)** ships since S-31.2 (Telegram and Slack follow): `host`, `port`, `tls` (`starttls` or
+**Email (SMTP)** ships since S-31.2 (Slack follows): `host`, `port`, `tls` (`starttls` or
 `implicit` — there is no unencrypted mode, TLS 1.2 or later, the certificate always checked),
 `username`, `from_address`, `from_name` and the password (at least 8 characters). Its setup guide —
 on the card, and in `packages/integrations/src/providers/smtp/setup-guide.md` — covers Gmail with an
@@ -852,6 +852,15 @@ own `POST /api/auth/send-verification-email` is not served, and its hook sends o
 real message to the administrator's own verified address. Every send — the test, a verification
 link — is one row of the audit (`integration_actions`, action `send_notification`), which names its
 purpose and never the message.
+
+**Telegram ships** (S-31.3; its setup guide is on the card): declare `api.telegram.org`, create the
+bot with BotFather, and paste its username and token. The platform reads the bot's messages by
+**polling** Telegram (`getUpdates`), never through a webhook, so it needs no public URL — and it
+polls only for the 30 minutes after a person presses *Connect Telegram*, from the process that serves
+`/webhooks/*` (`ROLE=api` or `ROLE=all`), one process per channel at a time under a PostgreSQL
+advisory lock held on one extra connection of its own (outside `APP_DB_POOL_MAX`). Do not give the
+bot a webhook: Telegram refuses `getUpdates` while one is set, and the server logs a warning naming
+it. Slack direct messages (S-31.4) arrive in the next version.
 
 **Upgrading an instance that already has integrations**: add this variable before you restart, or
 every provider call — including the pipeline's — is refused until you do. The refusal names the host,

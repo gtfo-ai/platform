@@ -36,6 +36,8 @@ export const queryKeys = {
    */
   myIdentities: ['me', 'identities'] as const,
   identityLinkState: ['me', 'identity-links'] as const,
+  /** S-31.3: the caller's link to each notification channel that needs one (Telegram). */
+  myNotificationAddresses: ['me', 'notification-addresses'] as const,
   audit: (filters: Readonly<Record<string, unknown>> = {}) => ['org', 'audit', filters] as const,
   agents: ['org', 'agents'] as const,
   /** WP-159: the model list, under the org prefix so an `org` frame refreshes it. */

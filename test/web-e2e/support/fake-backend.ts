@@ -805,6 +805,11 @@ export const createFakeBackend = async (port = 0): Promise<FakeBackend> => {
       json(response, 200, { items: myIdentities });
       return;
     }
+    // S-31.3: *Connect Telegram* — the fake organisation has no Telegram channel, so the card is absent.
+    if (path === '/api/me/notification-addresses' && method === 'GET') {
+      json(response, 200, { items: [] });
+      return;
+    }
     const unlinkAccount = /^\/api\/(me|org)\/identities\/([^/]+)\/([^/]+)$/.exec(path);
     if (unlinkAccount !== null && method === 'DELETE') {
       await readBody(request);

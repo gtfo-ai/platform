@@ -7,8 +7,9 @@
  *
  * ## Why all five integration providers, and why it used to be three
  *
- * (Since S-31.2 a sixth registration sits beside them: the `smtp` personal notification channel,
- * built by the administrator's *Send test* and the *Verify your email* link — never by a binding.)
+ * (Since S-31.2 notification channels sit beside them — `smtp`, and `telegram` since S-31.3 — built by
+ * the administrator's *Send test*, the *Verify your email* link and *Connect Telegram*'s link loop, never by a
+ * binding.)
  *
  * The pipeline holds a git provider, a task manager, the chat binding the notification band posts
  * through (`PipelineIntegrations`, WP-32) and — since WP-89 — the project's error tracker and log
@@ -74,6 +75,7 @@ import { createLokiRegistration } from '../providers/loki/index.js';
 import { createSentryRegistration } from '../providers/sentry/index.js';
 import { createSlackRegistration, type SocketConnect } from '../providers/slack/index.js';
 import { smtpProviderRegistration } from '../providers/smtp/index.js';
+import { createTelegramRegistration, type TelegramFetch } from '../providers/telegram/index.js';
 import { createIntegrationRegistry, type IntegrationRegistry } from '../registry.js';
 
 export interface PipelineProviderRegistryOptions {
@@ -95,6 +97,11 @@ export interface PipelineProviderRegistryOptions {
    * end without a Slack workspace (`test/e2e/pipeline/slack-socket.e2e.test.ts`).
    */
   readonly slackConnect?: SocketConnect;
+  /**
+   * **A labelled test seam**: the Telegram Bot API transport (S-31.3). Absent is production — the
+   * runtime's `fetch`.
+   */
+  readonly telegramFetch?: TelegramFetch;
 }
 
 /**
@@ -144,4 +151,10 @@ export const createPipelineProviderRegistry = (
      * bound to a project, so no binding loader resolves it.
      */
     smtpProviderRegistration,
+    // S-31.3: the `telegram` notification channel (TD-039). Never bound: the administrator's *Send
+    // test* and the *Connect Telegram* link loop (`apps/server/src/notification-link-polling.ts`)
+    // build it from `registry.list('notification')`.
+    createTelegramRegistration(
+      options.telegramFetch === undefined ? {} : { fetch: options.telegramFetch },
+    ),
   ]);

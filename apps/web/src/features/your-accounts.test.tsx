@@ -112,6 +112,8 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise
     return world.confirm();
   }
   if (path === '/api/me/identities') return json({ items: world.mine });
+  // S-31.3: no Telegram channel here; `telegram-connect.test.tsx` drives the card.
+  if (path === '/api/me/notification-addresses') return json({ items: [] });
   const mine = /^\/api\/me\/identities\/([^/]+)\/([^/]+)$/.exec(path);
   if (mine !== null && method === 'DELETE') {
     const provider = decodeURIComponent(mine[1] ?? '');

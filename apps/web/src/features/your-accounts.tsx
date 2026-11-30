@@ -69,6 +69,7 @@ import { Select } from '../ui/select.js';
 import { UntrustedText } from '../ui/untrusted.js';
 import { sanitiseUntrusted } from '../ui/untrusted-text.js';
 import { SettingsSectionHeader } from './settings-frame.js';
+import { TelegramConnect } from './telegram-connect.js';
 
 /** An `ErrorNotice` that says S-26.6's refusals in this page's words. */
 const LinkRefusal = ({
@@ -565,11 +566,13 @@ const LinkFlow = (): ReactElement => {
   );
 };
 
-/** The section: the person's linked accounts, then the way to link one. */
+/** The section: the person's linked accounts, the way to link one, then *Connect Telegram*. */
 export const YourAccounts = (): ReactElement => (
   <>
     <SettingsSectionHeader title={WORDS.title} description={WORDS.description} />
     <LinkedAccounts />
     <LinkFlow />
+    {/* S-31.3: the person's own Telegram chat, when the organisation has a Telegram channel. */}
+    <TelegramConnect />
   </>
 );

@@ -70,6 +70,7 @@ import { sentryProviderRegistration } from './sentry/index.js';
 import { slackProviderRegistration } from './slack/index.js';
 import { signSlackRequest } from './slack/signature.js';
 import { smtpProviderRegistration } from './smtp/index.js';
+import { telegramProviderRegistration } from './telegram/index.js';
 
 const NOW = '2026-06-01T10:30:00.000Z' as IsoDateTime;
 const clock = fixedClock(NOW);
@@ -96,6 +97,7 @@ const LOKI_TOKEN = 'FAKE-PLANTED-loki-bearer-token-0123456789';
 const SENTRY_TOKEN = 'FAKE-PLANTED-sentry-auth-token-0123456789';
 const SLACK_SIGNING_SECRET = 'FAKE-PLANTED-slack-signing-secret-0123456789';
 const SMTP_PASSWORD = 'FAKE-PLANTED-smtp-password-0123456789';
+const TELEGRAM_TOKEN = '123456:FAKE-PLANTED-telegram-bot-token-0123456789';
 
 const jiraRegistration = createJiraCloudRegistration({
   clock,
@@ -309,6 +311,20 @@ const CASES: Readonly<Record<string, InboundCase>> = {
         secrets: { password: SMTP_PASSWORD },
         redactor,
       }),
+    delivery: null,
+  },
+  telegram: {
+    planted: TELEGRAM_TOKEN,
+    secrets: { bot_token: TELEGRAM_TOKEN },
+    port: (redactor) =>
+      telegramProviderRegistration.create({
+        integrationId: INTEGRATION,
+        config: { bot_username: 'acme_example_bot' },
+        secrets: { bot_token: TELEGRAM_TOKEN },
+        redactor,
+      }),
+    // S-31.3: the link loop's `getUpdates` is not an `InboundNormaliser` — nothing it reads is an
+    // `inbox` row, because the one update it uses carries a token that must never be stored.
     delivery: null,
   },
 };

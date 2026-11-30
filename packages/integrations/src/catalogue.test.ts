@@ -41,6 +41,7 @@ import { lokiProviderRegistration } from './providers/loki/index.js';
 import { sentryProviderRegistration } from './providers/sentry/index.js';
 import { slackProviderRegistration } from './providers/slack/index.js';
 import { smtpProviderRegistration } from './providers/smtp/index.js';
+import { telegramProviderRegistration } from './providers/telegram/index.js';
 import type { AnyProviderRegistration } from './registry.js';
 
 const INTEGRATION_ID = '0199aa11-2b3c-7d4e-8f90-000000000001' as Id;
@@ -100,6 +101,12 @@ const BUILDABLE: readonly {
       from_address: 'agentic@example.test',
     },
     secrets: { password: 'FAKE-smtp-password-DO-NOT-USE' },
+  },
+  {
+    // S-31.3: a notification channel; nothing here calls it, so no request is ever made.
+    registration: telegramProviderRegistration,
+    config: { bot_username: 'acme_example_bot' },
+    secrets: { bot_token: '123456:FAKE-telegram-bot-token-DO-NOT-USE' },
   },
 ];
 
@@ -246,6 +253,10 @@ describe('a provider’s published config defaults', () => {
     expect(findShippedProvider('slack')?.configDefaults).toMatchObject({
       base_url: 'https://slack.com/api',
     });
+    // S-31.3: Telegram's API host is a default, so the save's host sweep judges it too.
+    expect(findShippedProvider('telegram')?.configDefaults).toMatchObject({
+      base_url: 'https://api.telegram.org',
+    });
     expect(findShippedProvider('gitlab')?.configDefaults).not.toHaveProperty('base_url');
     expect(findShippedProvider('sentry')?.configDefaults).not.toHaveProperty('auth_token');
   });
@@ -269,6 +280,7 @@ describe('a provider’s configuration fields and its account-config check', () 
     expect(required('sentry')).toEqual(['organization']);
     expect(required('slack')).toEqual(['channel']);
     expect(required('smtp')).toEqual(['host', 'port', 'tls', 'username', 'from_address']);
+    expect(required('telegram')).toEqual(['bot_username']);
   });
 
   it('never lists a credential field as configuration', () => {

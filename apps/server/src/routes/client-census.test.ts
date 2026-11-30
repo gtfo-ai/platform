@@ -1232,6 +1232,33 @@ describe('the client’s endpoint list against the server’s router', () => {
     }
   }, 15_000);
 
+  // S-31.3 (TD-039 decision 4): *Connect Telegram* and the caller's link state, named positively,
+  // each refusing an anonymous caller — the `POST` guarded in `preValidation`.
+  it('names the notification address paths and refuses an anonymous caller on each (S-31.3)', async () => {
+    const paths = clientPaths(
+      coreClientFiles().map((path) => ({
+        path,
+        source: readSource(path),
+      })),
+    );
+    for (const path of [
+      '/api/me/notification-addresses',
+      '/api/me/notification-addresses/telegram',
+    ]) {
+      expect(paths).toContain(path);
+    }
+    for (const [method, url] of [
+      ['GET', '/api/me/notification-addresses'],
+      ['POST', '/api/me/notification-addresses/telegram'],
+    ] as const) {
+      const response = await app.inject({ method, url });
+      const body = response.json() as ApiErrorBody;
+      expect(`${method} ${url} ${response.statusCode} ${body.error?.code ?? ''}`).toBe(
+        `${method} ${url} 401 unauthenticated`,
+      );
+    }
+  }, 15_000);
+
   it('refuses an anonymous caller on every served path that is not deliberately public', async () => {
     const paths = clientPaths(
       coreClientFiles().map((path) => ({

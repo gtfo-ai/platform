@@ -1,0 +1,67 @@
+{
+  "interactions": [
+    {
+      "method": "POST",
+      "path": "/getUpdates",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "result": [
+          {
+            "update_id": 500000001,
+            "message": {
+              "message_id": 7,
+              "from": { "id": 100000002, "is_bot": false, "first_name": "Eve" },
+              "chat": { "id": -100000003, "title": "Acme team", "type": "group" },
+              "date": 1796025600,
+              "text": "/start aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "update_id": 500000002,
+            "message": {
+              "message_id": 8,
+              "from": { "id": 100000001, "is_bot": false, "first_name": "Dana" },
+              "chat": { "id": 100000001, "first_name": "Dana", "type": "private" },
+              "date": 1796025601,
+              "text": "/start bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "update_id": 500000003,
+            "message": {
+              "message_id": 9,
+              "from": { "id": 100000001, "is_bot": false, "first_name": "Dana" },
+              "chat": { "id": 100000001, "first_name": "Dana", "type": "private" },
+              "date": 1796025602,
+              "sticker": { "file_id": "fake-sticker-file-id" }
+            }
+          }
+        ]
+      },
+      "source": {
+        "url": "https://core.telegram.org/bots/api#getupdates",
+        "retrieved": "2026-11-30",
+        "evidence": "composed",
+        "note": "getUpdates answers an Array of Update objects; each update here is an Update with update_id and a Message (message_id, from, chat, date, text) as documented, assembled into the situation the link loop reads: a /start in a group (ignored), a /start in a private chat (the deep link's own message, https://core.telegram.org/bots/features#deep-linking — \"/start airplane\"), and a private message with no text. Ids, names and the two 43-character tokens are obviously fake (BD-002)."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/getUpdates",
+      "status": 409,
+      "variant": "webhook",
+      "body": {
+        "ok": false,
+        "error_code": 409,
+        "description": "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first"
+      },
+      "source": {
+        "url": "https://core.telegram.org/bots/api#getupdates",
+        "retrieved": "2026-11-30",
+        "evidence": "inferred",
+        "note": "The page says getUpdates \"will not work if an outgoing webhook is set up\" and documents no answer for it. The 409 and its description are the commonly reported answer, not measured here (docs/TODO.md: the owner measures it after deploy); the adapter maps 409 to conflict and the link loop names the webhook."
+      }
+    }
+  ]
+}

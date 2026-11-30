@@ -90,7 +90,21 @@ export const readBoundedBody = async (
   let text = '';
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      let chunk: Awaited<ReturnType<typeof reader.read>>;
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        // A body that broke off mid-stream (a reset, an abort) is an outage, said like a `fetch`
+        // failure: the error's **name** only and no `cause`, because the transport's message may
+        // quote the request URL — Telegram's carries the bot token (S-31.3, TD-039 decision 2).
+        throw new IntegrationError(
+          'unavailable',
+          request.provider,
+          `${request.what} from ${request.host} broke off while its body was read (${error instanceof Error ? error.name : 'Error'})`,
+          { action: request.action },
+        );
+      }
+      const { done, value } = chunk;
       if (done) {
         break;
       }

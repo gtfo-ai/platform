@@ -82,6 +82,7 @@ import {
   kbTreeResponseSchema,
   manualJobsSeenResponseSchema,
   myIdentityListSchema,
+  myNotificationAddressesResponseSchema,
   myTaskLimitResponseSchema,
   notificationChannelsResponseSchema,
   notificationChannelWriteResponseSchema,
@@ -163,6 +164,7 @@ import {
   taskLimitRequestSchema,
   taskLimitResponseSchema,
   tasksResponseSchema,
+  telegramLinkIssuedSchema,
   testIntegrationResponseSchema,
   testNotificationChannelResponseSchema,
   ticketSearchResponseSchema,
@@ -298,6 +300,18 @@ export interface Endpoints {
   ) => Promise<z.output<typeof identityLinkConfirmedSchema>>;
   /** `GET /api/me/identities` — the caller's own linked accounts. */
   readonly myIdentities: () => Promise<z.output<typeof myIdentityListSchema>>;
+  /**
+   * `GET /api/me/notification-addresses` — the caller's link to each notification channel that
+   * needs one (S-31.3: Telegram), never the address itself.
+   */
+  readonly myNotificationAddresses: () => Promise<
+    z.output<typeof myNotificationAddressesResponseSchema>
+  >;
+  /**
+   * `POST /api/me/notification-addresses/telegram` — *Connect Telegram*: the one-time deep link,
+   * answered **once**; the server keeps only its SHA-256.
+   */
+  readonly connectTelegram: () => Promise<z.output<typeof telegramLinkIssuedSchema>>;
   /** `DELETE /api/me/identities/:provider/:external_id` — the caller unlinks one of their own. */
   readonly unlinkMyIdentity: (
     provider: string,
@@ -974,6 +988,14 @@ export const createEndpoints = (client: ApiClient): Endpoints => {
         idempotencyKey,
       }),
     myIdentities: () => client.get('/api/me/identities', { schema: myIdentityListSchema }),
+    myNotificationAddresses: () =>
+      client.get('/api/me/notification-addresses', {
+        schema: myNotificationAddressesResponseSchema,
+      }),
+    connectTelegram: () =>
+      client.command('/api/me/notification-addresses/telegram', {
+        schema: telegramLinkIssuedSchema,
+      }),
     unlinkMyIdentity: (provider, externalId) =>
       client.command(`/api/me/identities/${seg(provider)}/${seg(externalId)}`, {
         method: 'DELETE',

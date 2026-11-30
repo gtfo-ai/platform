@@ -43,6 +43,7 @@ export * from './providers/not-http.js';
 export * from './providers/sentry/index.js';
 export * from './providers/slack/index.js';
 export * from './providers/smtp/index.js';
+export * from './providers/telegram/index.js';
 export * from './registry.js';
 export * from './static-run-credential.js';
 export * from './support/fake-support.js';

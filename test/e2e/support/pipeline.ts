@@ -85,6 +85,7 @@ import type {
   IntegrationRegistry,
   PipelineProviderRegistryOptions,
   SentryFetch,
+  TelegramRequestInit,
 } from '@platform/integrations';
 import {
   createFakeCommunication,
@@ -95,6 +96,7 @@ import {
   createIntegrationRegistry,
   createSentryRegistration,
   createSlackRegistration,
+  createTelegramRegistration,
   FAKE_ERRORS_PROVIDER_ID,
   FAKE_GIT_PROVIDER_ID,
   FAKE_LOGS_PROVIDER_ID,
@@ -804,6 +806,20 @@ export interface StartPipelineOptions {
    */
   readonly slack?: FakeSlack;
   /**
+   * S-31.3: the **real** `telegram` notification registration over this transport, so the
+   * *Connect Telegram* link loop runs end to end without a bot. The process's name is handed beside
+   * each request, so a test can say which process polled. Registered beside the fakes; nothing is
+   * configured until a test saves a channel, and its host must be in the test's
+   * `APP_INTEGRATION_HOSTS`.
+   */
+  readonly telegram?: {
+    readonly fetch: (
+      url: string,
+      init: TelegramRequestInit,
+      processName: string,
+    ) => Promise<Response>;
+  };
+  /**
    * WP-89: bind the project to a fake error tracker and/or log store, seeded with these issues and
    * streams, so the bug pre-fetch reads them through the loader like a real Sentry or Loki. Absent
    * is a project with neither binding — every other test's world, unchanged.
@@ -1482,6 +1498,18 @@ export const startPipeline = async (options: StartPipelineOptions): Promise<Pipe
               fetch: options.slack.fetch,
               connect: options.slack.connect,
             }),
+        ...(options.telegram === undefined
+          ? []
+          : [
+              createTelegramRegistration({
+                fetch: (url, init) =>
+                  (options.telegram as NonNullable<typeof options.telegram>).fetch(
+                    url,
+                    init,
+                    processName,
+                  ),
+              }),
+            ]),
       ]);
 
   /**

@@ -514,6 +514,10 @@ export const CODE_SENTENCE: Readonly<Record<string, CodeSentence>> = {
   email_verification_unavailable: NEEDS_WORKERS('send email'),
   notification_channel_unknown:
     'That channel is no longer set up, so it cannot be changed here. Reload the page to see the channels there are.',
+  notification_channel_not_configured:
+    'Your organisation has no Telegram channel yet, so there is nothing to connect. Ask an administrator to set one up under Settings → Notification channels.',
+  notification_channel_misconfigured:
+    'The Telegram channel does not name its bot, so no link can be made. Ask an administrator to fill in the bot username under Settings → Notification channels.',
   provider_not_shipped:
     'This integration’s provider is not part of this version, so it cannot be changed here. Create one with a provider this version offers.',
   organisation_default_not_communication:

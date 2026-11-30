@@ -2179,8 +2179,9 @@ administrator; anybody else who opens one of their addresses lands where *Settin
 
 - **Notification channels** (an administrator's) — the channels that tell a person about their own
   task: email over SMTP, a Telegram bot, Slack direct messages. **One card per kind this version
-  ships** — **Email (SMTP)** today; Telegram and Slack arrive in the next versions. On a card: the
-  channel's settings, each **credential** field
+  ships** — **Email (SMTP)** and **Telegram** today (Telegram's card asks for the bot's username
+  and token, and its setup guide walks through BotFather); Slack arrives in the next version. On a
+  card: the channel's settings, each **credential** field
   (the SMTP password, the bot token) with whether it is **set** and since when, **Save**, **Send
   test**, **Remove** and **Setup guide**, which opens that kind's guide on the card in one click.
   **A credential is pasted once and never shown again** — the field is always empty, it empties
@@ -2222,7 +2223,13 @@ administrator; anybody else who opens one of their addresses lands where *Settin
 - **Your accounts** — your own Jira and GitLab accounts: the ones linked to you, each with
   **Unlink** (it asks first; answers and approvals from that account stop counting as yours, and a
   task you already own stays yours until the ticket's assignee changes), and **Link an account**,
-  below.
+  below. When your organisation has a Telegram channel, a **Telegram** card follows: **Connect
+  Telegram** gives you a one-time link to the organisation's bot — open it and press **Start** in
+  the bot's chat, and within a few seconds the card says **Connected since …**. The link works once,
+  for 30 minutes, and only from a private chat with the bot; it is shown only when you ask for it
+  (connect again for a new one). If Telegram later refuses a message to you — you blocked the bot or
+  deleted the chat — the card says so: unblock the bot and press **Connect again**. Which messages
+  reach you there is chosen under **Your notifications**, below.
 - **Your notifications** — what reaches you, personally, about **tasks you own**, and only when
   one waits for you: **Needs you** (your task was escalated to a person), **A question** (an agent
   asked something), **Approval waiting**, **Reminder** (a question or approval of yours still

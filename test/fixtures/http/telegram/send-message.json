@@ -1,0 +1,65 @@
+{
+  "interactions": [
+    {
+      "method": "POST",
+      "path": "/sendMessage",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "result": {
+          "message_id": 42,
+          "from": {
+            "id": 7000000001,
+            "is_bot": true,
+            "first_name": "Acme Agentic",
+            "username": "acme_example_bot"
+          },
+          "chat": { "id": 100000001, "first_name": "Dana", "type": "private" },
+          "date": 1796025600,
+          "text": "Your task needs you\n\nPROJ-1 is waiting for you."
+        }
+      },
+      "source": {
+        "url": "https://core.telegram.org/bots/api#sendmessage",
+        "retrieved": "2026-11-30",
+        "evidence": "documented-adapted",
+        "note": "\"On success, the sent Message is returned\"; the members are the Message object's own (message_id, from, chat, date, text) with obviously fake ids and names (BD-002). The adapter reads message_id only."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/sendMessage",
+      "status": 403,
+      "variant": "blocked",
+      "body": {
+        "ok": false,
+        "error_code": 403,
+        "description": "Forbidden: bot was blocked by the user"
+      },
+      "source": {
+        "url": "https://core.telegram.org/bots/api#making-requests",
+        "retrieved": "2026-11-30",
+        "evidence": "inferred",
+        "note": "The envelope is documented; that a person who blocked the bot is answered 403 with this description is not — it is the commonly reported answer, and TD-039 decision 4 marks it [unverified]. The owner measures it on a real bot after deploy (docs/TODO.md). The adapter reads only the status."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/sendMessage",
+      "status": 429,
+      "variant": "flood",
+      "body": {
+        "ok": false,
+        "error_code": 429,
+        "description": "Too Many Requests: retry after 7",
+        "parameters": { "retry_after": 7 }
+      },
+      "source": {
+        "url": "https://core.telegram.org/bots/api#responseparameters",
+        "retrieved": "2026-11-30",
+        "evidence": "composed",
+        "note": "ResponseParameters.retry_after is documented (\"In case of exceeding flood control, the number of seconds left to wait before the request can be repeated\"); a whole 429 answer is not shown, so it is assembled from that member and the documented failure envelope. The description is illustrative; the adapter reads parameters.retry_after."
+      }
+    }
+  ]
+}

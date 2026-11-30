@@ -568,6 +568,8 @@ const VALID_CONFIG: Readonly<Record<string, JsonObject>> = {
     username: 'agentic@example.test',
     from_address: 'agentic@example.test',
   },
+  // S-31.3: a notification channel; the channel door calls the same create.
+  telegram: { bot_username: 'acme_example_bot', base_url: 'https://telegram.example.test' },
 };
 
 describe('createIntegration and the provider’s schema (backlog 328)', () => {

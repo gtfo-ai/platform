@@ -1,0 +1,40 @@
+{
+  "interactions": [
+    {
+      "method": "POST",
+      "path": "/getMe",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "result": {
+          "id": 7000000001,
+          "is_bot": true,
+          "first_name": "Acme Agentic",
+          "username": "acme_example_bot",
+          "can_join_groups": true,
+          "can_read_all_group_messages": false,
+          "supports_inline_queries": false
+        }
+      },
+      "source": {
+        "url": "https://core.telegram.org/bots/api#getme",
+        "retrieved": "2026-11-30",
+        "evidence": "documented-adapted",
+        "note": "getMe is \"a simple method for testing your bot's authentication token\" and answers the bot as a User; the members are the User object's own (id, is_bot, first_name, username and the three bot-only flags) inside the documented {ok, result} envelope, with an obviously fake id, name and username (BD-002)."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/getMe",
+      "status": 401,
+      "variant": "refused",
+      "body": { "ok": false, "error_code": 401, "description": "Unauthorized" },
+      "source": {
+        "url": "https://core.telegram.org/bots/api#making-requests",
+        "retrieved": "2026-11-30",
+        "evidence": "inferred",
+        "note": "The page documents the failure envelope ({ok: false, error_code, description}) but no example for a refused token. The status and the description are the widely reported answer to a revoked token, not measured here; the adapter reads only the status (401 is ok: false), never the description."
+      }
+    }
+  ]
+}

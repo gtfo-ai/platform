@@ -1,7 +1,7 @@
 /**
  * Personal notification channels against a real PostgreSQL 18 (S-31.1, acceptance 1, 4 and 5) — the
  * routes in a bare Fastify over the production queries, as `platform_app`, against the fake channel's
- * catalogue entry (no notification provider ships before S-31.2).
+ * catalogue entry (S-31.1 shipped no notification provider; the fake keeps the door provider-neutral).
  *
  * - **One live channel per provider**: a second create is `409 notification_channel_exists`; a
  *   retired channel frees its provider's name, so the kind is created again (BACKLOG 1680).

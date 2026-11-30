@@ -745,6 +745,42 @@ export const personalNotificationTestResponseSchema = z.strictObject({
   results: z.array(personalNotificationTestResultSchema),
 });
 
+/**
+ * One channel a person must link before it can reach them — Telegram's private chat (TD-039
+ * decision 4, S-31.3) — and where the caller stands with it. The address itself (a chat id) is
+ * never published.
+ */
+export const myNotificationAddressSchema = z.strictObject({
+  provider: nonEmptyStringSchema,
+  channel_id: idSchema,
+  /** The bot a person opens, `@`-less — for the words beside the button. */
+  bot_username: z.string().max(64).nullable(),
+  /**
+   * `not_linked` before *Connect Telegram*; `linked` once the bot saw the person's `/start`;
+   * `unreachable` once a send was refused (the person blocked the bot) — connect again.
+   */
+  state: z.enum(['not_linked', 'linked', 'unreachable']),
+  /** When the state last changed; `null` while `not_linked`. */
+  updated_at: isoDateTimeSchema.nullable(),
+  /** Until when a link the caller started is waiting for their `/start`; `null` when none is. */
+  pending_until: isoDateTimeSchema.nullable(),
+});
+
+/** `GET /api/me/notification-addresses` — the caller's own, one per live channel that needs one. */
+export const myNotificationAddressesResponseSchema = z.strictObject({
+  items: z.array(myNotificationAddressSchema),
+});
+
+/**
+ * `POST /api/me/notification-addresses/telegram` — *Connect Telegram*: the deep link, answered once.
+ * The token in it is never shown again, stored or logged; only its SHA-256 is kept.
+ */
+export const telegramLinkIssuedSchema = z.strictObject({
+  /** `https://t.me/<bot>?start=<token>` — opened by the person, in their own browser. */
+  url: urlSchema,
+  expires_at: isoDateTimeSchema,
+});
+
 // ── Projects and configuration ───────────────────────────────────────────────
 
 /** A key a configuration layer states that the platform does not apply, with the reason. */
@@ -4708,6 +4744,9 @@ export type PutNotificationPreferencesRequest = z.infer<
 export type PersonalNotificationTestResponse = z.infer<
   typeof personalNotificationTestResponseSchema
 >;
+export type MyNotificationAddress = z.infer<typeof myNotificationAddressSchema>;
+export type MyNotificationAddressesResponse = z.infer<typeof myNotificationAddressesResponseSchema>;
+export type TelegramLinkIssued = z.infer<typeof telegramLinkIssuedSchema>;
 export type TestIntegrationResponse = z.infer<typeof testIntegrationResponseSchema>;
 export type IntegrationProviderConfigField = z.infer<typeof integrationProviderConfigFieldSchema>;
 export type IntegrationProvider = z.infer<typeof integrationProviderSchema>;

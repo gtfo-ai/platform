@@ -61,6 +61,7 @@ import { createLokiHttp } from './loki/http.js';
 import { NOT_HTTP_PROVIDERS } from './not-http.js';
 import { createSentryHttp } from './sentry/http.js';
 import { createSlackHttp } from './slack/http.js';
+import { createTelegramHttp } from './telegram/http.js';
 
 const MiB = 1024 * 1024;
 const clock = fixedClock('2026-06-01T10:30:00.000Z');
@@ -202,6 +203,19 @@ const CASES: Readonly<Record<string, CeilingCase>> = {
         timeoutMs: 0,
         redactor: noSecretsRedactor(),
       }).call({ method: 'auth.test', action: 'test_connection', body: {}, encoding: 'form' }),
+  },
+  telegram: {
+    // A `getUpdates` page of 100 messages at 4096 characters of 4 bytes, rounded up to 4 MiB.
+    ceiling: 4 * MiB,
+    host: 'telegram.example.test',
+    attempt: async (fetch) =>
+      createTelegramHttp({
+        baseUrl: 'https://telegram.example.test',
+        token: '123456:FAKE-telegram-bot-token-DO-NOT-USE',
+        fetchImpl: fetch,
+        timeoutMs: 0,
+        redactor: noSecretsRedactor(),
+      }).call({ method: 'getMe', body: {} }),
   },
 };
 

@@ -18,6 +18,7 @@ import {
   sentryConfigSchema,
   slackConfigSchema,
   smtpConfigSchema,
+  telegramConfigSchema,
 } from '@platform/integrations';
 import { describe, expect, it } from 'vitest';
 import {
@@ -74,6 +75,16 @@ const CASES: Readonly<Record<string, ConfigUrlCase>> = {
     schema: slackConfigSchema,
     urlField: 'base_url',
     valid: { base_url: 'https://slack.com/api', channel: '#agentic' },
+  },
+  telegram: {
+    provider: 'telegram',
+    schema: telegramConfigSchema,
+    urlField: 'base_url',
+    valid: {
+      base_url: 'https://api.telegram.org',
+      bot_username: 'acme_example_bot',
+      bot_token: '123456:FAKE-telegram-bot-token-DO-NOT-USE',
+    },
   },
 };
 

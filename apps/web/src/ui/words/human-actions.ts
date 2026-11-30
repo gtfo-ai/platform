@@ -70,6 +70,8 @@ export const HUMAN_ACTION_WORDS: Readonly<Record<string, string>> = {
   // A person's own notifications (S-31.5).
   'notification_preferences.update': 'Changed their notifications',
   'notification.test': 'Sent themselves a test notification',
+  // A person's own link to a notification channel (S-31.3).
+  'notification_address.link_token.issue': 'Asked for a link to connect Telegram',
   // The organisation and people.
   'org.settings.write': 'Changed the organisation’s policies',
   'org.identity.map': 'Linked a tracker account to a person',

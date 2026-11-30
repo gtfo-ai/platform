@@ -114,6 +114,15 @@ const VISIBILITY_CLASSES: Readonly<Record<string, Classified>> = {
     class: 'unchanged',
     why: 'the caller’s own address: names no project (item 5)',
   },
+  // S-31.3 (TD-039 decision 4): the caller's own link to the Telegram channel — org-scoped.
+  'GET /api/me/notification-addresses': {
+    class: 'unchanged',
+    why: "the caller's own, org-scoped: names no project (item 5)",
+  },
+  'POST /api/me/notification-addresses/telegram': {
+    class: 'unchanged',
+    why: "the caller's own, org-scoped: names no project (item 5)",
+  },
   'DELETE /api/me/identities/:provider/:external_id': {
     class: 'unchanged',
     why: 'names no project (item 5)',

@@ -143,3 +143,41 @@ describe('readBodyTail', () => {
     });
   });
 });
+
+describe('readBoundedBody when the body breaks off mid-stream (S-31.3 review)', () => {
+  it('raises unavailable naming the read and the host, with no cause and no transport message', async () => {
+    const url = 'https://example.test/bot123456:FAKE-mid-body-token-DO-NOT-USE/getUpdates';
+    let sent = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) {
+          sent = true;
+          controller.enqueue(new TextEncoder().encode('{"ok":'));
+          return;
+        }
+        controller.error(new TypeError(`terminated: socket closed for ${url}`));
+      },
+    });
+    const outcome = await readBoundedBody(new Response(stream), {
+      provider: 'example',
+      ceilingBytes: 1024,
+      host: 'example.test',
+      what: 'getUpdates',
+      action: 'read_thing',
+      overflow: 'refuse',
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(outcome).toBeInstanceOf(IntegrationError);
+    const error = outcome as IntegrationError;
+    expect(error.code).toBe('unavailable');
+    expect(error.retryable).toBe(true);
+    expect(error.action).toBe('read_thing');
+    expect(error.cause).toBeUndefined();
+    expect(error.message).toBe(
+      'example: getUpdates from example.test broke off while its body was read (TypeError)',
+    );
+    expect(`${error.message}${String(error.stack)}`).not.toContain('FAKE-mid-body-token');
+  });
+});

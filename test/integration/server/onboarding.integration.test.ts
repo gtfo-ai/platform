@@ -377,7 +377,9 @@ describe('the wizard’s integration writes', () => {
   );
 
   it('finds exactly the providers whose URL is defaulted (the scope, before the cases)', () => {
-    expect(defaulted.map((entry) => entry.id)).toEqual(['sentry', 'slack']);
+    // S-31.3: Telegram's `https://api.telegram.org` is a default too — a notification channel, saved
+    // through the same create, so its host is judged the same way.
+    expect(defaulted.map((entry) => entry.id)).toEqual(['sentry', 'slack', 'telegram']);
   });
 
   it.each(defaulted.map((entry) => [entry.id, entry] as const))(

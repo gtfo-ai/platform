@@ -47,6 +47,7 @@ import { createLokiHttp } from './loki/http.js';
 import { NOT_HTTP_PROVIDERS } from './not-http.js';
 import { createSentryHttp } from './sentry/http.js';
 import { createSlackHttp } from './slack/http.js';
+import { createTelegramHttp } from './telegram/http.js';
 
 const clock = fixedClock('2026-06-01T10:30:00.000Z');
 
@@ -114,6 +115,14 @@ const CASES: Readonly<Record<string, Attempt>> = {
       timeoutMs: 0,
       redactor: noSecretsRedactor(),
     }).call({ method: 'auth.test', action: 'test_connection', body: {}, encoding: 'form' }),
+  telegram: async (double) =>
+    createTelegramHttp({
+      baseUrl: 'https://telegram.example.test',
+      token: '123456:FAKE-telegram-bot-token-DO-NOT-USE',
+      fetchImpl: double.fetchImpl,
+      timeoutMs: 0,
+      redactor: noSecretsRedactor(),
+    }).call({ method: 'getMe', body: {} }),
 };
 
 describe('provider HTTP clients refuse a redirect (backlog 129)', () => {

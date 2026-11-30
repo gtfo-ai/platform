@@ -53,6 +53,7 @@ import { describe, expect, it } from 'vitest';
 import { createLokiRegistration } from './loki/index.js';
 import { NOT_HTTP_PROVIDERS } from './not-http.js';
 import { createSentryRegistration } from './sentry/index.js';
+import { createTelegramRegistration, telegramConfigSchema } from './telegram/index.js';
 
 const NOW = '2026-06-01T10:30:00.000Z' as const;
 const LOKI_BASE_URL = 'https://loki.example.test:3100';
@@ -227,5 +228,52 @@ describe('Sentry: every caller-supplied path segment is encoded', () => {
 describe('the providers declared to make no HTTP request', () => {
   it('is smtp alone, and smtp builds no request path for this file to hold', () => {
     expect([...NOT_HTTP_PROVIDERS.keys()]).toEqual(['smtp']);
+  });
+});
+
+// ── Telegram ─────────────────────────────────────────────────────────────────
+
+/**
+ * S-31.3 (TD-039 decision 2): Telegram's one path segment that is not a constant is the **bot
+ * token** — `/bot<token>/<method>`, and the method is a closed union (`http.ts`). Nothing an agent
+ * or a provider writes reaches the path: a chat id and a message travel in the JSON body. So the
+ * hostile string here is a token an administrator pasted, and the guard is the schema's alphabet
+ * rather than an encoder — deliberately: a percent-encoded token would travel in a spelling the
+ * channel's exact-match redactor does not hold, so the token is refused instead of encoded.
+ */
+describe('Telegram: the bot token is one raw path segment, and the schema holds its alphabet', () => {
+  const VALID = '123456:FAKE-telegram-bot-token-DO-NOT-USE';
+  const HOSTILE = [
+    ['a token that climbs out of /bot<token>/', '123456:FAKE-token-DO-NOT-USE/../../admin'],
+    ['a token with a query', '123456:FAKE-token-DO-NOT-USE?x=1'],
+    ['a token that needs percent-encoding', '123456:FAKE token DO NOT USE %2F'],
+    ['a token with a second colon', '123456:FAKE-token:DO-NOT-USE-0000'],
+  ] as const;
+
+  it.each(HOSTILE)('refuses %s at the schema', (_what, token) => {
+    const parsed = telegramConfigSchema.safeParse({
+      bot_username: 'acme_example_bot',
+      bot_token: token,
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('sends the valid token as the one segment after /bot, and the method after it', async () => {
+    const urls: string[] = [];
+    const recording = createTelegramRegistration({
+      fetch: (url) => {
+        urls.push(url);
+        return Promise.resolve(json({ ok: true, result: { id: 1, username: 'acme_example_bot' } }));
+      },
+    }).create({
+      integrationId: '00000000-0000-4000-8000-0000000000a8',
+      config: { base_url: 'https://telegram.example.test', bot_username: 'acme_example_bot' },
+      secrets: { bot_token: VALID },
+      redactor: noSecretsRedactor(),
+    });
+    const probe = await recording.testConnection();
+    expect(probe.ok).toBe(true);
+    expect(urls).toHaveLength(1);
+    expect(routedPath(urls[0])).toBe(`/bot${VALID}/getMe`);
   });
 });

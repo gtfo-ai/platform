@@ -1,7 +1,7 @@
 /**
  * `FakeNotificationChannel` — the in-memory personal notification channel (TD-039 decision 1, M31).
  *
- * It is what S-31.1's door is tested against (no real notification provider ships until S-31.2),
+ * It is what S-31.1's door is tested against (S-31.1 shipped no real notification provider),
  * what the `NotificationChannelPort` contract suite runs against, and what S-31.5's decision and
  * send are built against. It is **not** a shipped provider: it lives outside `providers/` (so no
  * provider-directory census counts it) and outside `SHIPPED_PROVIDERS`; a test composes it through

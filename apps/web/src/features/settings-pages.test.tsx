@@ -129,6 +129,8 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise
   // S-26.8a: Your accounts' two reads — nothing linked, no code asked for.
   if (path === '/api/me/identities') return json({ items: [] });
   if (path === '/api/me/identity-links') return json({ code: null, matches: [] });
+  // S-31.3: no Telegram channel, so *Your accounts* draws no Telegram card.
+  if (path === '/api/me/notification-addresses') return json({ items: [] });
   return json({ error: { code: 'not_found', message: 'no such route' } }, 404);
 }) as typeof fetch;
 

@@ -111,6 +111,7 @@ import { asLoggerPort, createLogger, type PinoLogger } from './logging.js';
 import { createManualJobsSeenReader } from './manual-jobs-seen.js';
 import { createMetrics, type Metrics } from './metrics.js';
 import { createPlatformEmail } from './notification-email.js';
+import { composeTelegramLinkPolling } from './notification-link-polling.js';
 import {
   composeOnboardingRecording,
   createOnboardingCommands,
@@ -1332,6 +1333,25 @@ export const startRuntime = async (options: StartRuntimeOptions = {}): Promise<S
     }
 
     /**
+     * *Connect Telegram*'s link loop (S-31.3, TD-039 decision 4): held where the inbound connections
+     * are — the process that serves `/webhooks/*` — and polled only while a link token is pending, by
+     * whichever such process holds the channel's advisory lock. Stopped first, beside them.
+     */
+    const telegramLinks =
+      stack !== null && webhooks !== null
+        ? composeTelegramLinkPolling({
+            database: database.db,
+            connectionString: config.database.url,
+            secretKey: config.secretKey,
+            stack,
+            logger: loggerPort,
+          })
+        : null;
+    if (telegramLinks !== null) {
+      stopCallbacks.unshift({ name: 'telegram-link-polling', stop: telegramLinks.stop });
+    }
+
+    /**
      * WP-281: the worker protocol's commands, composed for every process that serves the API — a
      * worker's request reaches any replica (TD-031 §9). It needs the integration stack (the minter,
      * the revoke) and a job client (a settle's retry), both of which an API process holds.
@@ -1430,7 +1450,7 @@ export const startRuntime = async (options: StartRuntimeOptions = {}): Promise<S
       knowledge: knowledgeCommands,
       onboarding: onboardingCommands,
       // S-31.1: *Send test* through the process's one executor, over the notification
-      // registrations its registry holds (`smtp` since S-31.2).
+      // registrations its registry holds (`smtp` since S-31.2, `telegram` since S-31.3).
       notificationChannelTesting,
       platformEmail,
       // S-31.5: a person's own *Send test* and channel states, through the same executor.
