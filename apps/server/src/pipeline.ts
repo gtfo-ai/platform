@@ -149,7 +149,11 @@ import {
   shadow as shadowAdapters,
   stats as statsAdapters,
 } from '@platform/infrastructure';
-import type { IntegrationRegistry, ProviderRegistration } from '@platform/integrations';
+import type {
+  IntegrationRegistry,
+  ProviderRegistration,
+  SlackAccountWorkspaces,
+} from '@platform/integrations';
 import {
   accountOnlyFieldsOf,
   createBoundSkillsReader,
@@ -496,6 +500,15 @@ export interface ComposeIntegrationStackOptions {
    */
   readonly integrationHosts: readonly string[];
   readonly logger: Logger;
+  /**
+   * The organisation's Slack chat accounts' workspaces, built over this stack's executor and
+   * redactor (S-31.4): what the `slack-dm` channel asks at every send (`recipientScopeRefusal`).
+   * Absent: that channel refuses every recipient, which is the fail-closed direction.
+   */
+  readonly slackAccountWorkspaces?: (stack: {
+    readonly executor: IntegrationActionExecutor;
+    readonly platformRedactor: SecretRedactor;
+  }) => SlackAccountWorkspaces;
 }
 
 export const composeIntegrationStack = (
@@ -594,7 +607,16 @@ export const composeIntegrationStack = (
   return {
     executor,
     auditLog,
-    registry: registryOf({ clock: { now: nowIso }, timer: processTimer, logger: options.logger }),
+    registry: registryOf({
+      clock: { now: nowIso },
+      timer: processTimer,
+      logger: options.logger,
+      ...(options.slackAccountWorkspaces === undefined
+        ? {}
+        : {
+            slackAccountWorkspaces: options.slackAccountWorkspaces({ executor, platformRedactor }),
+          }),
+    }),
     runSecrets,
     platformRedactor,
   };

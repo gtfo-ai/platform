@@ -13,6 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   readSlackManifest,
+  SLACK_APP_HOME,
   SLACK_APP_TOKEN_SCOPE,
   SLACK_BOT_EVENTS,
   SLACK_BOT_SCOPES,
@@ -49,6 +50,17 @@ describe('the Slack app manifest', () => {
     // In Socket Mode there is no public URL to give, and a manifest that names one would send
     // interactivity to an endpoint this deployment may not expose.
     expect(JSON.stringify(manifest)).not.toContain('request_url');
+  });
+
+  it('opens a read-only Messages tab for slack-dm, and asks no im:write for it (S-31.4)', () => {
+    // TD-039 decision 4's manifest delta: chat.postMessage to a user id lands in the app's DM.
+    expect(at('features.app_home')).toEqual({ ...SLACK_APP_HOME });
+    expect(at('features.app_home.messages_tab_enabled')).toBe(true);
+    expect(at('features.app_home.messages_tab_read_only_enabled')).toBe(true);
+    // Documented as not needed for chat.postMessage (manifest.ts); the owner measures after deploy.
+    expect(at('oauth_config.scopes.bot')).not.toContain('im:write');
+    // Nobody reads a DM a person writes, so no inbound DM event is subscribed.
+    expect(at('settings.event_subscriptions.bot_events')).not.toContain('message.im');
   });
 
   it('names the app-level token scope in the setup guide rather than in the manifest', () => {

@@ -74,6 +74,10 @@ import {
 import { createLokiRegistration } from '../providers/loki/index.js';
 import { createSentryRegistration } from '../providers/sentry/index.js';
 import { createSlackRegistration, type SocketConnect } from '../providers/slack/index.js';
+import {
+  createSlackDmRegistration,
+  type SlackAccountWorkspaces,
+} from '../providers/slack-dm/index.js';
 import { smtpProviderRegistration } from '../providers/smtp/index.js';
 import { createTelegramRegistration, type TelegramFetch } from '../providers/telegram/index.js';
 import { createIntegrationRegistry, type IntegrationRegistry } from '../registry.js';
@@ -102,6 +106,12 @@ export interface PipelineProviderRegistryOptions {
    * runtime's `fetch`.
    */
   readonly telegramFetch?: TelegramFetch;
+  /**
+   * The organisation's Slack chat accounts' workspaces (S-31.4), which the `slack-dm` channel asks
+   * at every send (`recipientScopeRefusal`). Absent: the channel refuses every recipient (fail
+   * closed) — a composition that sends Slack DMs passes it.
+   */
+  readonly slackAccountWorkspaces?: SlackAccountWorkspaces;
 }
 
 /**
@@ -156,5 +166,13 @@ export const createPipelineProviderRegistry = (
     // build it from `registry.list('notification')`.
     createTelegramRegistration(
       options.telegramFetch === undefined ? {} : { fetch: options.telegramFetch },
+    ),
+    // S-31.4: the `slack-dm` personal notification channel. Its consumers are the notification
+    // door's *Send test* (`stack.registry.list('notification')`) and, from S-31.5, the
+    // `notify_personal` duty; no binding ever resolves it (a `notification` row is not bindable).
+    createSlackDmRegistration(
+      options.slackAccountWorkspaces === undefined
+        ? {}
+        : { accountWorkspaces: options.slackAccountWorkspaces },
     ),
   ]);

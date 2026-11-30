@@ -2179,8 +2179,8 @@ administrator; anybody else who opens one of their addresses lands where *Settin
 
 - **Notification channels** (an administrator's) — the channels that tell a person about their own
   task: email over SMTP, a Telegram bot, Slack direct messages. **One card per kind this version
-  ships** — **Email (SMTP)** and **Telegram** today (Telegram's card asks for the bot's username
-  and token, and its setup guide walks through BotFather); Slack arrives in the next version. On a
+  ships** — **Email (SMTP)**, **Telegram** and **Slack direct messages** (Telegram's card asks for the
+  bot's username and token, and its setup guide walks through BotFather). On a
   card: the channel's settings, each **credential** field
   (the SMTP password, the bot token) with whether it is **set** and since when, **Save**, **Send
   test**, **Remove** and **Setup guide**, which opens that kind's guide on the card in one click.
@@ -2190,10 +2190,18 @@ administrator; anybody else who opens one of their addresses lands where *Settin
   instance's allowed hosts, or the save is refused saying so (the operator guide, *Integrations*).
   **Send test** on the email card sends a real test message to **your own** address — verify it
   first under *Session*, or the test says so and sends nothing — and shows whether the mail server
-  took it, with any credential in its answer blanked out; on another kind it asks the provider
-  whether the credential works. The email card's setup guide covers Gmail (with an app password),
+  took it, with any credential in its answer blanked out; on the Slack card it sends **you** a
+  direct message at your linked Slack account (if none is linked, it says so and sends nothing); on
+  another kind it asks the provider whether the credential works. The email card's setup guide covers Gmail (with an app password),
   Amazon SES, Mailgun and Postmark, and the line the operator adds to the allowed hosts. **Remove** asks first, destroys the credential and keeps the record
   for the audit log; you can then set the same kind of channel up again, with a new credential.
+  **Slack direct messages** take one credential, the Slack app's **bot token**, after the app's
+  *Messages tab* is turned on and the app reinstalled (its **Setup guide** has the steps). Saving
+  asks Slack which workspace the token belongs to and compares it with your organisation's Slack
+  chat account: **they must be the same workspace**, because a person's linked Slack account names a
+  member of that workspace. If they differ, the save is refused saying so and nothing is kept. A message goes only to a person whose Slack account is
+  linked (*Linked accounts*, below) — nobody is looked up by email — and only while the channel's
+  workspace is still the organisation's Slack chat account's: Slack is asked again at every send.
 - **Date & time** — the organisation's **Clock**: *24-hour* (*15:05*), which is what every screen
   shows until somebody changes it, or *12-hour (AM/PM)* (*3:05 PM*). It changes how every date and
   time in the platform reads, for everybody, in each reader's own time zone; an administrator's.
@@ -2230,6 +2238,10 @@ administrator; anybody else who opens one of their addresses lands where *Settin
   (connect again for a new one). If Telegram later refuses a message to you — you blocked the bot or
   deleted the chat — the card says so: unblock the bot and press **Connect again**. Which messages
   reach you there is chosen under **Your notifications**, below.
+  With no Slack account linked to you, the page also says that Slack direct messages reach you
+  only once one is, and how: an administrator links it under *Linked accounts* with your Slack
+  member id (in Slack: your profile → ⋯ → *Copy member ID*). There is no self-service code for
+  Slack.
 - **Your notifications** — what reaches you, personally, about **tasks you own**, and only when
   one waits for you: **Needs you** (your task was escalated to a person), **A question** (an agent
   asked something), **Approval waiting**, **Reminder** (a question or approval of yours still

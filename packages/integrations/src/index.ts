@@ -42,6 +42,7 @@ export * from './providers/loki/index.js';
 export * from './providers/not-http.js';
 export * from './providers/sentry/index.js';
 export * from './providers/slack/index.js';
+export * from './providers/slack-dm/index.js';
 export * from './providers/smtp/index.js';
 export * from './providers/telegram/index.js';
 export * from './registry.js';

@@ -40,6 +40,7 @@ import { createJiraCloudRegistration } from './providers/jira-cloud/registration
 import { lokiProviderRegistration } from './providers/loki/index.js';
 import { sentryProviderRegistration } from './providers/sentry/index.js';
 import { slackProviderRegistration } from './providers/slack/index.js';
+import { slackDmProviderRegistration } from './providers/slack-dm/index.js';
 import { smtpProviderRegistration } from './providers/smtp/index.js';
 import { telegramProviderRegistration } from './providers/telegram/index.js';
 import type { AnyProviderRegistration } from './registry.js';
@@ -107,6 +108,12 @@ const BUILDABLE: readonly {
     registration: telegramProviderRegistration,
     config: { bot_username: 'acme_example_bot' },
     secrets: { bot_token: '123456:FAKE-telegram-bot-token-DO-NOT-USE' },
+  },
+  {
+    // S-31.4: no field a person must fill in; `team_id` is the server's answer at save.
+    registration: slackDmProviderRegistration,
+    config: {},
+    secrets: { bot_token: 'xoxb-FAKE-slack-dm-bot-token' },
   },
 ];
 
@@ -352,6 +359,23 @@ describe('a provider’s configuration fields and its account-config check', () 
     expect(
       configIssuesOf(sentry, { organization: 'acme', auth_token: 'FAKE-token-DO-NOT-USE' }),
     ).toEqual([]);
+  });
+
+  it('publishes slack-dm’s team_id as server-owned, and as no account-only field (S-31.4)', () => {
+    const dm = findShippedProvider('slack-dm') as ProviderCatalogueEntry;
+    expect(dm.type).toBe('notification');
+    expect(dm.serverOwnedFields).toEqual(['team_id']);
+    expect(dm.secretFields).toEqual(['bot_token']);
+    expect(dm.inboundWebhook).toBe(false);
+    // Slack's host is fixed in the provider (TD-039 decision 3) and swept at the write.
+    expect(dm.derivedEgressUrlsOf({})).toEqual(['https://slack.com/api']);
+    expect(dm.configFields.map((field) => field.name)).not.toContain('base_url');
+    // No other shipped provider declares a server-owned key.
+    expect(
+      SHIPPED_PROVIDERS.filter((entry) => entry.serverOwnedFields.length > 0).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(['slack-dm']);
   });
 
   it('publishes the fields with their account-only flag', () => {

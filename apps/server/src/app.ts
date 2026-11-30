@@ -210,6 +210,7 @@ import { emailVerificationCommands, registerMeEmailRoutes } from './routes/me-em
 import { type IdentityLinkCommands, registerMeIdentityRoutes } from './routes/me-identities.js';
 import { registerNotificationAddressRoutes } from './routes/notification-addresses.js';
 import {
+  type NotificationChannelSaveCheck,
   type NotificationChannelTesting,
   registerNotificationChannelRoutes,
 } from './routes/notification-channels.js';
@@ -335,6 +336,13 @@ export interface BuildAppOptions {
    * settings are served with every channel `unavailable`, and the test answers `503` by name.
    */
   readonly personalChannels?: PersonalChannels | null;
+  /**
+   * Each notification provider's save check (S-31.4: `slack-dm`'s same-workspace rule), composed
+   * from the same stack. Absent or `null`: a provider that needs one cannot be saved (`503`).
+   */
+  readonly notificationChannelSaveChecks?: Readonly<
+    Record<string, NotificationChannelSaveCheck>
+  > | null;
   /**
    * Shadow mode's batch command (WP-34), or `null` for a process that composed no pipeline.
    *
@@ -1235,6 +1243,7 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
       secretKey: config.secretKey,
       integrationHosts: config.integrationHosts,
       testing: options.notificationChannelTesting ?? null,
+      saveChecks: options.notificationChannelSaveChecks ?? null,
     });
     // S-31.5 (BD-036, TD-039 decisions 5 and 8): a person's own notification settings and test.
     await registerNotificationPreferenceRoutes(app, {

@@ -277,6 +277,14 @@ export interface ProviderRegistration<TType extends IntegrationType> {
    * Absent: none — every host the provider dials is a URL in its configuration.
    */
   readonly derivedEgressUrls?: (config: Readonly<Record<string, unknown>>) => readonly string[];
+  /**
+   * Config keys only the **server** writes — the answer of a check the platform makes at save, never
+   * a value a person types (S-31.4: `slack-dm`'s `team_id`, read off `auth.test`, TD-039 decision
+   * 4). A write that names one is refused (`notification_config_server_owned`), and the form does not
+   * offer it. Must exist in `configSchema` and must not be a secret field, checked at registration.
+   * Absent: none.
+   */
+  readonly serverOwnedConfigFields?: readonly string[];
   create(input: ProviderCreateInput): IntegrationPortByType[TType];
 }
 
@@ -340,6 +348,14 @@ export const createIntegrationRegistry = (
         throw new ProviderRegistrationError(
           registration.id,
           `account-only field "${field}" does not exist in the config schema; a binding write could not name it anyway`,
+        );
+      }
+    }
+    for (const field of registration.serverOwnedConfigFields ?? []) {
+      if (!(field in shape) || registration.secretFields.includes(field)) {
+        throw new ProviderRegistrationError(
+          registration.id,
+          `server-owned field "${field}" must be a non-secret field of the config schema; the save check writes it into integrations.config`,
         );
       }
     }

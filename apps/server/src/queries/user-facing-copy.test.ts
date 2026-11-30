@@ -38,6 +38,7 @@ import {
   HISTORY_BOOTSTRAP_BLOCKED_DETAIL,
   PATTERN_READING_WITHHELD_REASON,
   SHADOW_BATCH_BLOCKED_DETAIL,
+  SLACK_DM_NO_ADDRESS_DETAIL,
 } from '@platform/application';
 import {
   BINDING_ACCOUNT_IS_A_PERSON_MESSAGE,
@@ -56,6 +57,8 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..'
 /** Every server sentence a screen renders verbatim, by name. */
 const USER_FACING: Readonly<Record<string, string>> = {
   ORGANISATION_ACCOUNT_UNREADABLE_CONSEQUENCE,
+  // S-31.4: *Send test*'s refusal for an administrator with no linked Slack account.
+  SLACK_DM_NO_ADDRESS_DETAIL,
   // S-25.3: what a project uses an integration for — `used_by[].uses[].label`, shown as it is.
   ...Object.fromEntries(
     SHIPPED_PROVIDERS.flatMap((provider) =>

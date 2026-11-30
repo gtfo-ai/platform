@@ -56,7 +56,7 @@ import { can } from '@platform/domain';
 import {
   findShippedProvider,
   readSetupGuide,
-  SHIPPED_PROVIDERS,
+  shippedIntegrationProviders,
   toIntegrationProvider,
 } from '@platform/integrations';
 import type { FastifyInstance } from 'fastify';
@@ -198,9 +198,7 @@ export const registerIntegrationRoutes = async (
     },
     // A notification provider is configured under `/api/org/notification-channels` (TD-039).
     async () => ({
-      items: SHIPPED_PROVIDERS.filter((entry) => entry.type !== 'notification').map(
-        toIntegrationProvider,
-      ),
+      items: shippedIntegrationProviders().map(toIntegrationProvider),
     }),
   );
 

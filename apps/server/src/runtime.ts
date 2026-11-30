@@ -110,6 +110,11 @@ import {
 import { asLoggerPort, createLogger, type PinoLogger } from './logging.js';
 import { createManualJobsSeenReader } from './manual-jobs-seen.js';
 import { createMetrics, type Metrics } from './metrics.js';
+import {
+  createNotificationChannelChecks,
+  createSlackAccountWorkspaces,
+  databaseNotificationChannelReaders,
+} from './notification-channel-checks.js';
 import { createPlatformEmail } from './notification-email.js';
 import { composeTelegramLinkPolling } from './notification-link-polling.js';
 import {
@@ -454,6 +459,13 @@ export const startRuntime = async (options: StartRuntimeOptions = {}): Promise<S
             // that refuses a call to a host nobody declared, so the list arrives here and not at a
             // route: a route can only guard what it is asked to write.
             integrationHosts: config.integrationHosts,
+            // S-31.4: the Slack chat accounts' workspaces, asked at every Slack DM send.
+            slackAccountWorkspaces: ({ executor, platformRedactor }) =>
+              createSlackAccountWorkspaces({
+                readers: databaseNotificationChannelReaders(database.db, config.secretKey),
+                executor,
+                platformRedactor,
+              }),
             ...(options.pipeline?.registry === undefined
               ? {}
               : { registry: options.pipeline.registry }),
@@ -1428,6 +1440,15 @@ export const startRuntime = async (options: StartRuntimeOptions = {}): Promise<S
       void workerDigests.refresh();
     }
 
+    // S-31.4: the notification channels' save checks, over this stack.
+    const notificationChecks =
+      stack === null
+        ? null
+        : createNotificationChannelChecks({
+            readers: databaseNotificationChannelReaders(database.db, config.secretKey),
+            executor: stack.executor,
+            platformRedactor: stack.platformRedactor,
+          });
     const app = await buildApp({
       config,
       logger,
@@ -1468,6 +1489,8 @@ export const startRuntime = async (options: StartRuntimeOptions = {}): Promise<S
               platformRedactor: stack.platformRedactor,
               logger: loggerPort,
             }),
+      // S-31.4: each notification provider's save check (`slack-dm`'s same-workspace rule).
+      notificationChannelSaveChecks: notificationChecks?.saveChecks ?? null,
       shadow: shadowCommands,
       taskStart,
       projectConfig,

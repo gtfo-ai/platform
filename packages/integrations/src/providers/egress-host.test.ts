@@ -61,6 +61,7 @@ import { createJiraCloudRegistration } from './jira-cloud/registration.js';
 import { lokiProviderRegistration } from './loki/index.js';
 import { sentryProviderRegistration } from './sentry/index.js';
 import { slackProviderRegistration } from './slack/index.js';
+import { createSlackDmRegistration } from './slack-dm/index.js';
 import { smtpProviderRegistration } from './smtp/index.js';
 import { telegramProviderRegistration } from './telegram/index.js';
 
@@ -182,6 +183,19 @@ const CASES: Readonly<Record<string, EgressHostCase>> = {
         integrationId: INTEGRATION_ID,
         config: { base_url: `https://${host}`, bot_username: 'acme_example_bot' },
         secrets: { bot_token: '123456:FAKE-telegram-bot-token-0123456789' },
+        redactor: noSecretsRedactor(),
+      }),
+  },
+  'slack-dm': {
+    // `slack.com` is fixed in the provider and not settable (TD-039 decision 3): the host follows
+    // the **registration's** root, the one seam a test has and a request does not.
+    configuredHost: 'slack.example.test',
+    otherHost: 'slack.other.test',
+    port: (host) =>
+      createSlackDmRegistration({ baseUrl: `https://${host}/api` }).create({
+        integrationId: INTEGRATION_ID,
+        config: { team_id: 'T0FAKETEAM1' },
+        secrets: { bot_token: 'xoxb-FAKE-slack-dm-bot-token-0123456789' },
         redactor: noSecretsRedactor(),
       }),
   },

@@ -14,9 +14,9 @@
  * it — its docblock's rule, *entries nothing constructs are a set the code is parameterised over and
  * the tests are not*. It held two providers when this was written (git and task management), three
  * from WP-32 (Slack), all five since WP-89 (Sentry and Loki, for the bug pre-fetch) and the `smtp`
- * notification channel since S-31.2, so today the two lists name the same providers — and they stay
- * two lists, because the question differs. The
- * registry's is about `create`, which needs a binding's decrypted secrets, an executor and a clock.
+ * `telegram` and `slack-dm` notification channels since S-31.2–S-31.4, so today the two lists name
+ * the same providers — and they stay two lists, because the question differs. The registry's is
+ * about `create`, which needs a binding's decrypted secrets, an executor and a clock.
  * A read surface calls `create` never and must still be able to name every provider an operator can
  * configure, whether or not a deployment composes it. Two questions, two lists.
  *
@@ -57,6 +57,7 @@ import {
 import { lokiProviderRegistration } from './providers/loki/index.js';
 import { sentryProviderRegistration } from './providers/sentry/index.js';
 import { slackProviderRegistration } from './providers/slack/index.js';
+import { slackDmProviderRegistration } from './providers/slack-dm/index.js';
 import { smtpProviderRegistration } from './providers/smtp/index.js';
 import { telegramProviderRegistration } from './providers/telegram/index.js';
 import {
@@ -164,6 +165,12 @@ export interface ProviderCatalogueEntry {
    * deployment that has not declared `api.atlassian.com`.
    */
   readonly derivedEgressUrlsOf: (config: JsonObject) => readonly string[];
+  /**
+   * Config keys only the server writes (the registration's `serverOwnedConfigFields`, `[]` when it
+   * declares none): refused in a write's body, left out of a form, and written by the provider's
+   * save check (S-31.4: `slack-dm`'s `team_id`).
+   */
+  readonly serverOwnedFields: readonly string[];
 }
 
 /**
@@ -313,6 +320,7 @@ const entryOf = (
     readonly configSchema: z.ZodObject;
     readonly staticRunCredential?: StaticRunCredentialSupport;
     readonly derivedEgressUrls?: (config: Readonly<Record<string, unknown>>) => readonly string[];
+    readonly serverOwnedConfigFields?: readonly string[];
   },
   inboundWebhook: boolean,
   usageFields: readonly UsageField[],
@@ -333,6 +341,7 @@ const entryOf = (
   usageFields,
   webhookSecretFields: [...webhookSecretFields],
   derivedEgressUrlsOf: (config) => [...(registration.derivedEgressUrls?.(config) ?? [])],
+  serverOwnedFields: [...(registration.serverOwnedConfigFields ?? [])],
 });
 
 /**
@@ -370,6 +379,9 @@ export const SHIPPED_PROVIDERS: readonly ProviderCatalogueEntry[] = [
   entryOf(smtpProviderRegistration, false, []),
   // S-31.3: a notification channel — no project uses it, so it names no use (as `smtp`).
   entryOf(telegramProviderRegistration, false, []),
+  // S-31.4: a personal notification channel (TD-039) — no project uses it, so it names no use. Its
+  // `team_id` is the server's (`serverOwnedFields`).
+  entryOf(slackDmProviderRegistration, false, []),
 ].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 
 /**
@@ -384,7 +396,7 @@ export const catalogueEntryOf = (
 /**
  * The shipped **notification** providers (TD-039 decision 1): served by
  * `/api/org/notification-channels` alone, never by `GET /api/integrations/providers` or the
- * integration create. `smtp` since S-31.2, `telegram` since S-31.3; `slack-dm` (S-31.4) joins them.
+ * integration create. `smtp` since S-31.2, `telegram` since S-31.3, `slack-dm` since S-31.4.
  */
 export const shippedNotificationProviders = (): readonly ProviderCatalogueEntry[] =>
   SHIPPED_PROVIDERS.filter((entry) => entry.type === 'notification');

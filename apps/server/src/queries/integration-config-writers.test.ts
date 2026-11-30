@@ -61,8 +61,10 @@ import { repositoryRoot, withoutComments } from '../routes/web-sources.js';
 const CONFIG_WRITERS: ReadonlyMap<string, number> = new Map([
   ['apps/server/src/queries/onboarding-queries.ts', 2],
   // S-31.1 (TD-039 decision 2): a notification channel's change, configuration and credential in
-  // one transaction; it runs the create's three checks over the merged document.
-  ['apps/server/src/queries/notification-channel-queries.ts', 1],
+  // one transaction; it runs the create's three checks over the merged document. S-31.4: the save
+  // check's answer (`slack-dm`'s `team_id`), server-owned keys only, with the credential and schema
+  // checks — it adds no URL, so there is no host to check.
+  ['apps/server/src/queries/notification-channel-queries.ts', 2],
   // S-22.14: the Docker check's core seeds its fake-git and tracker integrations (two inserts);
   // mounted into a check container, never part of an image.
   ['scripts/worker-check/core-entry.mjs', 2],

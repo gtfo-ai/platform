@@ -17,6 +17,7 @@
 import { createHash } from 'node:crypto';
 import { allowAnyIntegrationHost } from '@platform/application';
 import type { UserRole } from '@platform/contracts';
+import { findShippedProvider, type ProviderCatalogueEntry } from '@platform/integrations';
 import { type FastifyInstance, fastify } from 'fastify';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -229,6 +230,84 @@ describe('the idempotency digest over a pasted credential is keyed (TD-039 decis
     expect(keyed).not.toBe(other);
     expect(keyedDigest(PASSWORD)).not.toBe(
       keyedDigest(PASSWORD, idempotencySecretKey(`${SECRET_KEY}-other`)),
+    );
+  });
+});
+
+/**
+ * S-31.4: a provider's server-owned keys and its save check are decided before anything is read —
+ * with no database, as everything above. `slack-dm`'s `team_id` is the save check's answer.
+ */
+describe('a provider with a save check (S-31.4)', () => {
+  const slackDm = findShippedProvider('slack-dm') as ProviderCatalogueEntry;
+
+  const buildWith = async (
+    saveChecks: Parameters<typeof registerNotificationChannelRoutes>[1]['saveChecks'],
+  ) => {
+    const instance = fastify();
+    instance.setValidatorCompiler(validatorCompiler);
+    instance.setSerializerCompiler(serializerCompiler);
+    instance.setErrorHandler(async (error, _request, reply) => {
+      const mapped = toApiError(error, 'test-request');
+      return reply.status(mapped.statusCode).send(mapped.body);
+    });
+    instance.addHook('onRequest', async (request) => {
+      request.actor = {
+        userId: USER,
+        email: 'person@example.test',
+        name: 'Person',
+        role: 'admin',
+        sessionId: 'session-1',
+      };
+    });
+    await registerNotificationChannelRoutes(instance, {
+      database: {} as never,
+      visibleProjects: everyProjectVisible,
+      secretKey: SECRET_KEY,
+      integrationHosts: ['slack.com'],
+      providers: [slackDm],
+      testing: null,
+      saveChecks,
+    });
+    await instance.ready();
+    app = instance;
+    return instance;
+  };
+
+  const post = (instance: FastifyInstance, config: Record<string, unknown>) =>
+    instance.inject({
+      method: 'POST',
+      url: '/api/org/notification-channels',
+      headers: { 'idempotency-key': 's314-route' },
+      payload: {
+        provider: 'slack-dm',
+        config,
+        secrets: { bot_token: 'xoxb-FAKE-s314-route-0000' },
+      },
+    });
+
+  it('refuses team_id in a body as 400 notification_config_server_owned', async () => {
+    const instance = await buildWith({
+      'slack-dm': {
+        triggers: ['bot_token'],
+        check: async () => {
+          throw new Error('the check must not run for a refused body');
+        },
+      },
+    });
+    const response = await post(instance, { team_id: 'T0FAKETEAMA' });
+    expect(response.statusCode, response.body).toBe(400);
+    expect((response.json() as { error: { code: string } }).error.code).toBe(
+      'notification_config_server_owned',
+    );
+  });
+
+  it('refuses to store a provider that needs a check on a process that composed none (503)', async () => {
+    const instance = await buildWith(null);
+    const response = await post(instance, {});
+    expect(response.statusCode, response.body).toBe(503);
+    expect((response.json() as { error: { code: string } }).error.code).toBe(
+      'notification_save_check_unavailable',
     );
   });
 });

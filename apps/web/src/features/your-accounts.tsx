@@ -92,6 +92,22 @@ const accountName = (account: {
   readonly external_id: string;
 }): string => account.display_name ?? account.external_id;
 
+/**
+ * How a person's Slack direct messages reach them (S-31.4, TD-039 decision 4): only through a
+ * linked Slack account — never by email — and only an administrator states that link, so with none
+ * linked the page says who to ask and what to give them. Nothing when a Slack account is linked.
+ */
+export const SlackDirectMessageHint = ({
+  identities,
+}: {
+  readonly identities: readonly Pick<MyIdentity, 'provider'>[];
+}): ReactElement | null =>
+  identities.some((identity) => identity.provider === 'slack') ? null : (
+    <section aria-label={WORDS.slackHintTitle} data-slack-dm-hint="">
+      <EmptyState title={WORDS.slackHintTitle} hint={WORDS.slackHint} />
+    </section>
+  );
+
 // ── The linked list ──────────────────────────────────────────────────────────
 
 const LinkedAccounts = (): ReactElement => {
@@ -119,6 +135,7 @@ const LinkedAccounts = (): ReactElement => {
       {identities.isSuccess && items.length === 0 ? (
         <EmptyState title={WORDS.noneTitle} hint={WORDS.noneHint} />
       ) : null}
+      {identities.isSuccess ? <SlackDirectMessageHint identities={items} /> : null}
       {items.length === 0 ? null : (
         <ListBox label={WORDS.listLabel}>
           {items.map((identity) => (

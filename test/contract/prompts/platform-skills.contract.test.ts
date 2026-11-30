@@ -81,6 +81,7 @@ import {
   SENTRY_AGENT_TOOLING,
   SHIPPED_PROVIDERS,
   slackAgentTooling,
+  slackDmAgentTooling,
 } from '@platform/integrations';
 import { PLATFORM_SKILL_NAMES, PLATFORM_SKILLS, platformSkillPath } from '@platform/prompts';
 import { describe, expect, it } from 'vitest';
@@ -114,6 +115,7 @@ const TOOLING: Readonly<Record<string, AgentTooling | null>> = {
   smtp: null,
   // S-31.3: a notification channel hands a run nothing — no skill, no credential (TD-039 decision 2).
   telegram: null,
+  'slack-dm': slackDmAgentTooling,
 };
 
 describe('the platform skills, the role table and the provider refs', () => {

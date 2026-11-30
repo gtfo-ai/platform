@@ -28,6 +28,25 @@
  *    a Slack account (product/08). Without it Slack answers `missing_scope` and identity mapping
  *    is impossible, which means every chat answer is refused as `unmapped_identity`.
  *
+ * ## The App Home: a Messages tab nobody can write into (S-31.4, TD-039 decision 4)
+ *
+ * The `slack-dm` personal notification channel posts `chat.postMessage` with a person's **user id**
+ * as `channel`, which lands in the app's own DM — the App Home's Messages tab. So the tab is on
+ * (`messages_tab_enabled`), and it is read-only (`messages_tab_read_only_enabled`): the platform
+ * subscribes to no `message.im` event and answers nothing a person types there, so a writable tab
+ * would collect messages nobody reads.
+ *
+ * **No `im:write`.** Slack's `chat.postMessage` reference names `chat:write` as its scope, says that
+ * passing a user id opens the DM "if it isn't open already", and lists `messages_tab_disabled` as an
+ * error; the `im:write` scope page lists `conversations.*` methods only (`conversations.open` among
+ * them), which this adapter never calls. Read 2026-11-30:
+ * <https://docs.slack.dev/reference/methods/chat.postMessage>,
+ * <https://docs.slack.dev/reference/scopes/im.write>, <https://docs.slack.dev/surfaces/app-home>.
+ * That is the documented answer; the measurement against a real workspace is `docs/TODO.md`'s and
+ * the owner's, after deploy. The manifest reference's own words for the read-only flag — *"whether
+ * or not the users can send messages to your app in the Messages tab"* — are ambiguous about which
+ * value means "can"; the toggle's name is what this file follows, and the measurement says which.
+ *
  * The app-level token's scope, `connections:write`, is **not** in the manifest: it belongs to the
  * `xapp-` token an operator generates under *Basic Information → App-Level Tokens*, which the
  * manifest schema does not carry. The setup guide says so at the step where it matters.
@@ -46,6 +65,16 @@ export const SLACK_BOT_SCOPES = [
 
 /** Events the inbound normaliser understands. Anything else is `unsupported_event`. */
 export const SLACK_BOT_EVENTS = ['message.channels', 'message.groups'] as const;
+
+/**
+ * The App Home the `slack-dm` channel needs (S-31.4): the Messages tab on and read-only, the Home
+ * tab off. Held to the manifest exactly by `manifest.test.ts`.
+ */
+export const SLACK_APP_HOME = {
+  home_tab_enabled: false,
+  messages_tab_enabled: true,
+  messages_tab_read_only_enabled: true,
+} as const;
 
 /** The scope of the app-level (`xapp-`) token, which the manifest does not carry. */
 export const SLACK_APP_TOKEN_SCOPE = 'connections:write' as const;

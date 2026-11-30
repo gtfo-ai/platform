@@ -504,6 +504,8 @@ export const CODE_SENTENCE: Readonly<Record<string, CodeSentence>> = {
   notification_test_unavailable: NEEDS_WORKERS('test a notification channel'),
   notification_test_address_unverified:
     'The test goes to your own email address, and it is not verified yet. Verify it under Settings → Session, then send the test again.',
+  notification_test_address_not_linked:
+    'The test goes to your own Slack account, and none is linked to you. Link it under Settings → Linked accounts with your Slack member id, then send the test again.',
   email_already_verified: 'Your email address is already verified. There is nothing to send.',
   email_channel_not_configured:
     'No email channel is set up yet, so no link can be sent. Ask an administrator to set up Email under Settings → Notification channels.',
@@ -518,6 +520,15 @@ export const CODE_SENTENCE: Readonly<Record<string, CodeSentence>> = {
     'Your organisation has no Telegram channel yet, so there is nothing to connect. Ask an administrator to set one up under Settings → Notification channels.',
   notification_channel_misconfigured:
     'The Telegram channel does not name its bot, so no link can be made. Ask an administrator to fill in the bot username under Settings → Notification channels.',
+  notification_save_check_unavailable: NEEDS_WORKERS(
+    'check a notification channel before saving it',
+  ),
+  notification_config_server_owned:
+    'That setting is filled in by the server when the channel is saved. Leave it out, then save again.',
+  slack_workspace_mismatch:
+    'That bot token belongs to a different Slack workspace than your organisation’s Slack chat account, so nothing was kept. Paste the bot token of the app installed in the chat account’s workspace.',
+  slack_workspace_unverified:
+    'Slack could not confirm which workspace the token belongs to, so nothing was kept. Copy the bot token again after reinstalling the app, then save again.',
   provider_not_shipped:
     'This integration’s provider is not part of this version, so it cannot be changed here. Create one with a provider this version offers.',
   organisation_default_not_communication:

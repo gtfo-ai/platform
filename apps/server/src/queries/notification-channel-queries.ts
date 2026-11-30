@@ -25,7 +25,7 @@ import type { IntegrationEgressPolicy } from '@platform/application';
 import type { Id, IsoDateTime, JsonObject, NotificationChannel } from '@platform/contracts';
 import { db as dbAdapters, secrets as secretAdapters } from '@platform/infrastructure';
 import type { ProviderCatalogueEntry } from '@platform/integrations';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { HttpError } from '../errors.js';
 import type { Database } from './identity-queries.js';
 import { healthOf } from './integration-queries.js';
@@ -40,7 +40,7 @@ import {
   type SecretSource,
 } from './onboarding-queries.js';
 
-const { commandIdempotency, integrations, secrets } = dbAdapters.schema;
+const { commandIdempotency, integrations, secrets, userIdentities } = dbAdapters.schema;
 
 /**
  * The pasted values as a {@link SecretSource}, **keyed by credential field** (TD-020's 2026-11-30
@@ -350,4 +350,127 @@ export const updateNotificationChannel = async (
     });
     return { status: 'updated', sealedFields: fields, destroyedSecrets: replaced.length } as const;
   });
+};
+
+/**
+ * Refuses a write that names a config key only the server writes (S-31.4: `slack-dm`'s `team_id`,
+ * the save check's answer) — in `config` or in `remove`. A person's value there would decide which
+ * workspace a Slack id is trusted in.
+ */
+export const assertNoServerOwnedFields = (
+  provider: ProviderCatalogueEntry,
+  keys: readonly string[],
+): void => {
+  const named = keys.filter((key) => provider.serverOwnedFields.includes(key)).sort();
+  if (named.length > 0) {
+    throw new HttpError(
+      400,
+      'notification_config_server_owned',
+      `${named.join(', ')} ${named.length === 1 ? 'is' : 'are'} written by the server when the channel is saved and cannot be set; leave ${named.length === 1 ? 'it' : 'them'} out`,
+      named.map((path) => ({ path, message: 'written by the server' })),
+    );
+  }
+};
+
+/**
+ * Writes the save check's answer — the provider's **server-owned** config keys and nothing else —
+ * into a live channel's `config` (S-31.4). The third writer of the column in this file's census
+ * (`integration-config-writers.test.ts`): it runs the create's credential and schema checks over the
+ * merged document, and no host check because it adds no URL (a server-owned key is never one; the
+ * provider's own schema refuses anything else). No `human_actions` row: the save that ran the check
+ * wrote one. `false` when the channel was retired or removed meanwhile.
+ */
+export const writeServerOwnedConfig = async (
+  database: Database,
+  input: {
+    readonly channelId: string;
+    readonly provider: ProviderCatalogueEntry;
+    readonly fields: JsonObject;
+  },
+): Promise<boolean> => {
+  const foreign = Object.keys(input.fields).filter(
+    (key) => !input.provider.serverOwnedFields.includes(key),
+  );
+  if (foreign.length > 0) {
+    throw new Error(
+      `the ${input.provider.id} save check answered keys it does not own: ${foreign.join(', ')}`,
+    );
+  }
+  return database.transaction(async (tx) => {
+    const rows = await tx
+      .select({ config: integrations.config })
+      .from(integrations)
+      .where(
+        and(
+          eq(integrations.id, input.channelId),
+          eq(integrations.type, 'notification'),
+          isNull(integrations.retiredAt),
+        ),
+      )
+      .for('update');
+    const row = rows[0];
+    if (row === undefined) {
+      return false;
+    }
+    const config = { ...row.config, ...input.fields } as JsonObject;
+    assertNoCredentialInConfig(config, input.provider);
+    assertConfigParses(config, input.provider);
+    await tx
+      .update(integrations)
+      .set({ config, updatedAt: sql`now()` })
+      .where(eq(integrations.id, input.channelId));
+    return true;
+  });
+};
+
+/** One live Slack chat account, as the `slack-dm` save check reads it. */
+export interface SlackChatAccountRow {
+  readonly id: string;
+  readonly config: JsonObject;
+  readonly secretIds: readonly string[];
+}
+
+/**
+ * Every **live** Slack chat account of the organisation (`type = 'communication'`, `provider =
+ * 'slack'`, not retired) — what a `slack-dm` channel's workspace is compared with (TD-039
+ * decision 4).
+ */
+export const listLiveSlackChatAccounts = async (
+  database: Database,
+): Promise<SlackChatAccountRow[]> =>
+  database
+    .select({ id: integrations.id, config: integrations.config, secretIds: integrations.secretIds })
+    .from(integrations)
+    .where(
+      and(
+        eq(integrations.type, 'communication'),
+        eq(integrations.provider, 'slack'),
+        isNull(integrations.retiredAt),
+      ),
+    )
+    .orderBy(asc(integrations.id));
+
+/** A person's linked accounts of one provider — the `slack-dm` recipient's candidates. */
+export const linkedIdentitiesOf = async (
+  database: Database,
+  userId: string,
+  provider: string,
+): Promise<
+  {
+    readonly provider: string;
+    readonly externalId: string;
+    readonly kind: 'person' | 'machine';
+    readonly createdAt: string;
+  }[]
+> => {
+  const rows = await database
+    .select({
+      provider: userIdentities.provider,
+      externalId: userIdentities.externalId,
+      kind: userIdentities.kind,
+      createdAt: userIdentities.createdAt,
+    })
+    .from(userIdentities)
+    .where(and(eq(userIdentities.userId, userId), eq(userIdentities.provider, provider)));
+  return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
 };

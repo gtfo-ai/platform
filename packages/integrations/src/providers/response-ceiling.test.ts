@@ -61,6 +61,7 @@ import { createLokiHttp } from './loki/http.js';
 import { NOT_HTTP_PROVIDERS } from './not-http.js';
 import { createSentryHttp } from './sentry/http.js';
 import { createSlackHttp } from './slack/http.js';
+import { SLACK_DM_PROVIDER_ID } from './slack-dm/index.js';
 import { createTelegramHttp } from './telegram/http.js';
 
 const MiB = 1024 * 1024;
@@ -216,6 +217,21 @@ const CASES: Readonly<Record<string, CeilingCase>> = {
         timeoutMs: 0,
         redactor: noSecretsRedactor(),
       }).call({ method: 'getMe', body: {} }),
+  },
+  // S-31.4: the channel reuses Slack's transport (TD-039 decision 7), built as its adapter builds
+  // it — under its own provider id — so its ceiling is Slack's.
+  'slack-dm': {
+    ceiling: 4 * 4 * MiB,
+    host: 'slack.example.test',
+    attempt: async (fetch) =>
+      createSlackHttp({
+        baseUrl: 'https://slack.example.test/api',
+        token: 'xoxb-FAKE-slack-dm-bot-token-DO-NOT-USE',
+        fetchImpl: fetch,
+        timeoutMs: 0,
+        redactor: noSecretsRedactor(),
+        providerId: SLACK_DM_PROVIDER_ID,
+      }).call({ method: 'auth.test', action: 'workspace_check', body: {}, encoding: 'form' }),
   },
 };
 

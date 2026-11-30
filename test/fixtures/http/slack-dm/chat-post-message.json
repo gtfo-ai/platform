@@ -1,0 +1,67 @@
+{
+  "interactions": [
+    {
+      "method": "POST",
+      "path": "/chat.postMessage",
+      "match": { "channel": "U0FAKEPERSON1" },
+      "status": 200,
+      "body": {
+        "ok": true,
+        "channel": "D0FAKEDMCHN1",
+        "ts": "1790000000.000100",
+        "message": {
+          "text": "Your task needs you",
+          "bot_id": "B0FAKEBOT01",
+          "type": "message",
+          "subtype": "bot_message",
+          "ts": "1790000000.000100"
+        }
+      },
+      "source": {
+        "url": "https://docs.slack.dev/reference/methods/chat.postMessage",
+        "retrieved": "2026-11-30",
+        "kind": "documented-adapted",
+        "note": "The page's example success response with fake values (BD-002) and `attachments` removed. Posted with a user id as `channel`: the page says a DM 'will be opened if it isn't open already', so the answer's `channel` is the DM's id (D…), not the user id sent — a fact of the page, not a recorded answer. The adapter reads only `ok` and `ts`."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/chat.postMessage",
+      "match": { "channel": "U0FAKEGONE01" },
+      "status": 200,
+      "body": { "ok": false, "error": "channel_not_found" },
+      "source": {
+        "url": "https://docs.slack.dev/reference/methods/chat.postMessage",
+        "retrieved": "2026-11-30",
+        "kind": "documented-adapted",
+        "note": "`channel_not_found` from the page's error list ('Value passed for channel was invalid'), which the page also names for an app that 'doesn't have permission to enter into a DM'; in the Web API's documented error envelope. Which slug a real workspace answers for a deactivated member is not measured (docs/TODO.md)."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/chat.postMessage",
+      "match": { "channel": "U0FAKENOTAB1" },
+      "status": 200,
+      "body": { "ok": false, "error": "messages_tab_disabled" },
+      "source": {
+        "url": "https://docs.slack.dev/reference/methods/chat.postMessage",
+        "retrieved": "2026-11-30",
+        "kind": "documented-adapted",
+        "note": "`messages_tab_disabled` ('Messages tab for the app is disabled') from the page's error list, in the Web API's documented error envelope. Whether a real workspace answers it for an app whose tab is off is the owner's measurement after deploy (docs/TODO.md)."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/chat.postMessage",
+      "match": { "channel": "U0FAKESCOPE1" },
+      "status": 200,
+      "body": { "ok": false, "error": "missing_scope" },
+      "source": {
+        "url": "https://docs.slack.dev/reference/methods/chat.postMessage",
+        "retrieved": "2026-11-30",
+        "kind": "documented-adapted",
+        "note": "`missing_scope` from the page's error list, in the Web API's documented error envelope — a refusal about the app, which the adapter reports as `unauthorised` rather than as an unreachable person."
+      }
+    }
+  ]
+}

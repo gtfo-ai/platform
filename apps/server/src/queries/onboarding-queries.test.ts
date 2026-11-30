@@ -570,6 +570,8 @@ const VALID_CONFIG: Readonly<Record<string, JsonObject>> = {
   },
   // S-31.3: a notification channel; the channel door calls the same create.
   telegram: { bot_username: 'acme_example_bot', base_url: 'https://telegram.example.test' },
+  // S-31.4: no setting a person fills in; its one other key, `team_id`, is the server's.
+  'slack-dm': {},
 };
 
 describe('createIntegration and the provider’s schema (backlog 328)', () => {
@@ -594,7 +596,18 @@ describe('createIntegration and the provider’s schema (backlog 328)', () => {
     expect(Object.keys(VALID_CONFIG).sort()).toEqual(SHIPPED_PROVIDERS.map((entry) => entry.id));
   });
 
-  it.each(SHIPPED_PROVIDERS.map((entry) => [entry.id, entry] as const))(
+  /** The providers with a required field; the others are named, so the scope cannot shrink unseen. */
+  const withRequired = SHIPPED_PROVIDERS.filter((entry) =>
+    entry.configFields.some((field) => field.required),
+  );
+
+  it('names every shipped provider whose configuration has no required field', () => {
+    expect(
+      SHIPPED_PROVIDERS.filter((entry) => !withRequired.includes(entry)).map((entry) => entry.id),
+    ).toEqual(['slack-dm']);
+  });
+
+  it.each(withRequired.map((entry) => [entry.id, entry] as const))(
     'refuses a %s create with config {} as 400 naming each required path, before any write',
     async (_id, provider) => {
       const failure = await create(provider, {});

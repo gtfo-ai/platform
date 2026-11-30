@@ -77,8 +77,11 @@ export interface NotificationChannelPort extends IntegrationPort<NotificationCap
    * Delivers one message to one recipient.
    *
    * @throws {IntegrationError} `forbidden` when the provider refuses the recipient (a Telegram user
-   * who blocked the bot), `unavailable` for an outage, `invalid_request` for a message this port's
-   * schema refuses. The error's text must carry no credential: the caller's executor redacts it
+   * who blocked the bot, a Slack member the app cannot reach), `unauthorised` when it refuses the
+   * channel's own credential or the app's permissions (a Slack app's missing scope, S-31.4) — an
+   * administrator's fix, never the recipient's — `unavailable` for an outage, `invalid_request` for
+   * a message this port's schema or the provider's own bound refuses (a body over
+   * `capabilities().maxTextChars`, which a renderer reads rather than assuming the port's bound). The error's text must carry no credential: the caller's executor redacts it
    * with the channel's secrets, and an adapter that puts a token in a URL (Telegram) never puts
    * that URL in an error.
    */

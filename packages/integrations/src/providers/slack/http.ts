@@ -98,6 +98,12 @@ export interface SlackHttpOptions {
   readonly redactor: SecretRedactor;
   /** Where the redaction count for one call is reported. The redacted text is never reported. */
   readonly onRedaction?: (event: { readonly action: string; readonly count: number }) => void;
+  /**
+   * The provider id every error this client raises names — `slack` when absent. The `slack-dm`
+   * notification channel (S-31.4, TD-039 decision 7) reuses this transport under its own id, so a
+   * refusal of a personal message is not reported as the project chat account's.
+   */
+  readonly providerId?: string;
 }
 
 export interface SlackRequestSpec {
@@ -260,131 +266,134 @@ export interface SlackHttp {
   call(spec: SlackRequestSpec): Promise<unknown>;
 }
 
-export const createSlackHttp = (options: SlackHttpOptions): SlackHttp => ({
-  call: async (spec) => {
-    /**
-     * Property 4, outbound half. A Slack message is the one provider call the platform makes whose
-     * *request* is published to humans, so the request document is redacted here as well as the
-     * response — and at the transport rather than in the three port methods that build one, so
-     * there is no unredacted twin for a fourth to forget.
-     *
-     * The provider redacts the message body **before** it renders and caps it (`provider.ts`), so
-     * a secret straddling a Block Kit limit cannot survive as a cut fragment. This pass is what
-     * covers everything else a body carries, and it is idempotent: a value the first pass replaced
-     * is a placeholder by the time this one looks.
-     */
-    const outbound = options.redactor.redactJson({ body: spec.body } as unknown as JsonObject);
-    if (outbound.count > 0) {
-      options.onRedaction?.({ action: spec.action, count: outbound.count });
-    }
-    const requestBody = (outbound.value as { body: Readonly<Record<string, unknown>> }).body;
-    const token = spec.token ?? options.token;
-    const headers: Record<string, string> = {
-      accept: 'application/json',
-      authorization: `Bearer ${token}`,
-      'content-type':
-        spec.encoding === 'json'
-          ? 'application/json; charset=utf-8'
-          : 'application/x-www-form-urlencoded; charset=utf-8',
-    };
-    const init: SlackRequestInit = {
-      method: 'POST',
-      headers,
-      redirect: 'error',
-      body: spec.encoding === 'json' ? JSON.stringify(requestBody) : encodeForm(requestBody),
-      ...(options.timeoutMs > 0 ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
-    };
+export const createSlackHttp = (options: SlackHttpOptions): SlackHttp => {
+  const provider = options.providerId ?? SLACK_PROVIDER_ID;
+  return {
+    call: async (spec) => {
+      /**
+       * Property 4, outbound half. A Slack message is the one provider call the platform makes whose
+       * *request* is published to humans, so the request document is redacted here as well as the
+       * response — and at the transport rather than in the three port methods that build one, so
+       * there is no unredacted twin for a fourth to forget.
+       *
+       * The provider redacts the message body **before** it renders and caps it (`provider.ts`), so
+       * a secret straddling a Block Kit limit cannot survive as a cut fragment. This pass is what
+       * covers everything else a body carries, and it is idempotent: a value the first pass replaced
+       * is a placeholder by the time this one looks.
+       */
+      const outbound = options.redactor.redactJson({ body: spec.body } as unknown as JsonObject);
+      if (outbound.count > 0) {
+        options.onRedaction?.({ action: spec.action, count: outbound.count });
+      }
+      const requestBody = (outbound.value as { body: Readonly<Record<string, unknown>> }).body;
+      const token = spec.token ?? options.token;
+      const headers: Record<string, string> = {
+        accept: 'application/json',
+        authorization: `Bearer ${token}`,
+        'content-type':
+          spec.encoding === 'json'
+            ? 'application/json; charset=utf-8'
+            : 'application/x-www-form-urlencoded; charset=utf-8',
+      };
+      const init: SlackRequestInit = {
+        method: 'POST',
+        headers,
+        redirect: 'error',
+        body: spec.encoding === 'json' ? JSON.stringify(requestBody) : encodeForm(requestBody),
+        ...(options.timeoutMs > 0 ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
+      };
 
-    let response: Response;
-    try {
-      response = await options.fetchImpl(`${options.baseUrl}/${spec.method}`, init);
-    } catch (error) {
-      throw new IntegrationError(
-        'unavailable',
-        SLACK_PROVIDER_ID,
-        `${spec.method} could not be reached, or answered with a redirect this client refuses to follow`,
-        { action: spec.action, cause: error },
-      );
-    }
+      let response: Response;
+      try {
+        response = await options.fetchImpl(`${options.baseUrl}/${spec.method}`, init);
+      } catch (error) {
+        throw new IntegrationError(
+          'unavailable',
+          provider,
+          `${spec.method} could not be reached, or answered with a redirect this client refuses to follow`,
+          { action: spec.action, cause: error },
+        );
+      }
 
-    if (response.status === 429) {
-      throw new IntegrationRateLimitedError(SLACK_PROVIDER_ID, `${spec.method} was rate limited`, {
+      if (response.status === 429) {
+        throw new IntegrationRateLimitedError(provider, `${spec.method} was rate limited`, {
+          action: spec.action,
+          retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after'), Date.now()),
+        });
+      }
+      const text = await readBoundedBody(response, {
+        provider,
+        ceilingBytes: SLACK_MAX_RESPONSE_BYTES,
+        host: new URL(options.baseUrl).host,
+        what: spec.method,
         action: spec.action,
-        retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after'), Date.now()),
+        overflow: response.status >= 200 && response.status < 300 ? 'refuse' : 'drop',
       });
-    }
-    const text = await readBoundedBody(response, {
-      provider: SLACK_PROVIDER_ID,
-      ceilingBytes: SLACK_MAX_RESPONSE_BYTES,
-      host: new URL(options.baseUrl).host,
-      what: spec.method,
-      action: spec.action,
-      overflow: response.status >= 200 && response.status < 300 ? 'refuse' : 'drop',
-    });
-    if (response.status < 200 || response.status >= 300) {
-      // The body is deliberately absent from the message: a Slack error body echoes the request.
+      if (response.status < 200 || response.status >= 300) {
+        // The body is deliberately absent from the message: a Slack error body echoes the request.
+        throw new IntegrationError(
+          codeForStatus(response.status),
+          provider,
+          `${spec.method} answered ${response.status}`,
+          { action: spec.action },
+        );
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text) as unknown;
+      } catch (error) {
+        throw new IntegrationError(
+          'invalid_response',
+          provider,
+          `${spec.method} did not answer JSON`,
+          { action: spec.action, cause: error },
+        );
+      }
+
+      /**
+       * Property 4, inbound half: one redaction pass over the whole document, before **any** branch
+       * reads it — which is why it sits above the `ok` test rather than beside the `return`.
+       *
+       * WP-07's review found redaction on a success path and missing on the failure path three times
+       * in one file, and this transport has exactly that shape: the failure branch quotes Slack's own
+       * `error` slug into an `IntegrationError` message that becomes a log line and an
+       * `integration_actions` row. Redacting the parsed document rather than the raw text is what
+       * makes the two branches share one guarantee — and it survives JSON escaping, where a pass over
+       * the response text would miss a secret Slack had escaped.
+       */
+      const inbound = options.redactor.redactJson({ body: parsed } as unknown as JsonObject);
+      if (inbound.count > 0) {
+        options.onRedaction?.({ action: spec.action, count: inbound.count });
+      }
+      const document = (inbound.value as { body: unknown }).body;
+
+      const envelope = document as { ok?: unknown; error?: unknown };
+      if (envelope?.ok === true) {
+        return document;
+      }
+      // `ok` missing or not `true` — both are "this did not work", and a body with no `ok` at all is
+      // not a Slack response. Neither may be read as success.
+      const slug = typeof envelope?.error === 'string' ? envelope.error : '';
+      if (slug !== '' && spec.nullOnError?.includes(slug) === true) {
+        return null;
+      }
+      const code = codeForSlackError(slug);
+      if (code === 'rate_limited') {
+        throw new IntegrationRateLimitedError(
+          provider,
+          `${spec.method} answered ${quoteSlug(slug)}`,
+          { action: spec.action, retryAfterMs: null },
+        );
+      }
       throw new IntegrationError(
-        codeForStatus(response.status),
-        SLACK_PROVIDER_ID,
-        `${spec.method} answered ${response.status}`,
+        code,
+        provider,
+        slug === ''
+          ? `${spec.method} answered a body that is not a Slack response`
+          : `${spec.method} answered ${quoteSlug(slug)}`,
         { action: spec.action },
       );
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text) as unknown;
-    } catch (error) {
-      throw new IntegrationError(
-        'invalid_response',
-        SLACK_PROVIDER_ID,
-        `${spec.method} did not answer JSON`,
-        { action: spec.action, cause: error },
-      );
-    }
-
-    /**
-     * Property 4, inbound half: one redaction pass over the whole document, before **any** branch
-     * reads it — which is why it sits above the `ok` test rather than beside the `return`.
-     *
-     * WP-07's review found redaction on a success path and missing on the failure path three times
-     * in one file, and this transport has exactly that shape: the failure branch quotes Slack's own
-     * `error` slug into an `IntegrationError` message that becomes a log line and an
-     * `integration_actions` row. Redacting the parsed document rather than the raw text is what
-     * makes the two branches share one guarantee — and it survives JSON escaping, where a pass over
-     * the response text would miss a secret Slack had escaped.
-     */
-    const inbound = options.redactor.redactJson({ body: parsed } as unknown as JsonObject);
-    if (inbound.count > 0) {
-      options.onRedaction?.({ action: spec.action, count: inbound.count });
-    }
-    const document = (inbound.value as { body: unknown }).body;
-
-    const envelope = document as { ok?: unknown; error?: unknown };
-    if (envelope?.ok === true) {
-      return document;
-    }
-    // `ok` missing or not `true` — both are "this did not work", and a body with no `ok` at all is
-    // not a Slack response. Neither may be read as success.
-    const slug = typeof envelope?.error === 'string' ? envelope.error : '';
-    if (slug !== '' && spec.nullOnError?.includes(slug) === true) {
-      return null;
-    }
-    const code = codeForSlackError(slug);
-    if (code === 'rate_limited') {
-      throw new IntegrationRateLimitedError(
-        SLACK_PROVIDER_ID,
-        `${spec.method} answered ${quoteSlug(slug)}`,
-        { action: spec.action, retryAfterMs: null },
-      );
-    }
-    throw new IntegrationError(
-      code,
-      SLACK_PROVIDER_ID,
-      slug === ''
-        ? `${spec.method} answered a body that is not a Slack response`
-        : `${spec.method} answered ${quoteSlug(slug)}`,
-      { action: spec.action },
-    );
-  },
-});
+    },
+  };
+};

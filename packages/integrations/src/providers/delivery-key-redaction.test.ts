@@ -86,6 +86,7 @@ import { createJiraCloudRegistration } from './jira-cloud/registration.js';
 import { lokiProviderRegistration } from './loki/index.js';
 import { sentryProviderRegistration } from './sentry/index.js';
 import { slackProviderRegistration } from './slack/index.js';
+import { slackDmProviderRegistration } from './slack-dm/index.js';
 import { smtpProviderRegistration } from './smtp/index.js';
 import { telegramProviderRegistration } from './telegram/index.js';
 
@@ -136,6 +137,7 @@ const SENTRY_TOKEN = 'FAKE-PLANTED-sentry-auth-token-0123456789';
 const SLACK_SIGNING_SECRET = 'FAKE-PLANTED-slack-signing-secret-0123456789';
 const SMTP_PASSWORD = 'FAKE-PLANTED-smtp-password-0123456789';
 const TELEGRAM_TOKEN = '123456:FAKE-PLANTED-telegram-bot-token-0123456789';
+const SLACK_DM_TOKEN = 'xoxb-FAKE-PLANTED-slack-dm-bot-token-0123456789';
 
 const jiraRegistration = createJiraCloudRegistration({
   clock,
@@ -267,6 +269,19 @@ const CASES: Readonly<Record<string, DeliveryKeyCase>> = {
       }),
     // TD-039 decision 7: Telegram's link loop is not an `InboundNormaliser`, so it keys nothing
     // and writes no `inbox` row (S-31.3).
+    delivery: null,
+  },
+  'slack-dm': {
+    planted: SLACK_DM_TOKEN,
+    port: () =>
+      slackDmProviderRegistration.create({
+        integrationId: INTEGRATION_ID,
+        config: { team_id: 'T0FAKETEAM1' },
+        secrets: { bot_token: SLACK_DM_TOKEN },
+        redactor: noSecretsRedactor(),
+      }),
+    // A personal notification channel sends and probes; nothing is ever delivered to it (TD-039
+    // decision 7: no inbound half in the delivery-key sense).
     delivery: null,
   },
 };

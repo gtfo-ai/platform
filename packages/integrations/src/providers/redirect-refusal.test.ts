@@ -47,6 +47,7 @@ import { createLokiHttp } from './loki/http.js';
 import { NOT_HTTP_PROVIDERS } from './not-http.js';
 import { createSentryHttp } from './sentry/http.js';
 import { createSlackHttp } from './slack/http.js';
+import { createSlackDmRegistration } from './slack-dm/index.js';
 import { createTelegramHttp } from './telegram/http.js';
 
 const clock = fixedClock('2026-06-01T10:30:00.000Z');
@@ -123,6 +124,19 @@ const CASES: Readonly<Record<string, Attempt>> = {
       timeoutMs: 0,
       redactor: noSecretsRedactor(),
     }).call({ method: 'getMe', body: {} }),
+  // Through the channel's own registration: the transport is Slack's, the provider id its own.
+  'slack-dm': async (double) =>
+    createSlackDmRegistration({
+      baseUrl: 'https://slack.example.test/api',
+      fetch: double.fetchImpl,
+    })
+      .create({
+        integrationId: '00000000-0000-4000-8000-0000000000e2',
+        config: { team_id: 'T0FAKETEAM1', request_timeout_ms: 0 },
+        secrets: { bot_token: 'xoxb-FAKE-slack-dm-bot-token-DO-NOT-USE' },
+        redactor: noSecretsRedactor(),
+      })
+      .send({ recipient: 'U0FAKEPERSON1', subject: 'Your task needs you', text: 'x' }),
 };
 
 describe('provider HTTP clients refuse a redirect (backlog 129)', () => {

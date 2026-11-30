@@ -191,11 +191,19 @@ export {
 } from './blocks.js';
 export { createSlackClient, type SlackClient } from './client.js';
 export { type SlackConfig, slackConfigSchema, slackSecretFields } from './config.js';
-export { codeForSlackError, SLACK_PROVIDER_ID, type SlackFetch } from './http.js';
+export {
+  codeForSlackError,
+  createSlackHttp,
+  SLACK_MAX_RESPONSE_BYTES,
+  SLACK_PROVIDER_ID,
+  type SlackFetch,
+  type SlackHttp,
+} from './http.js';
 export type { SlackInboundDeps } from './inbound.js';
 export { normaliseSlackDelivery } from './inbound.js';
 export {
   readSlackManifest,
+  SLACK_APP_HOME,
   SLACK_APP_TOKEN_SCOPE,
   SLACK_BOT_EVENTS,
   SLACK_BOT_SCOPES,

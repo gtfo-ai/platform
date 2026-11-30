@@ -17,6 +17,7 @@ import {
   NOT_HTTP_PROVIDERS,
   sentryConfigSchema,
   slackConfigSchema,
+  slackDmConfigSchema,
   smtpConfigSchema,
   telegramConfigSchema,
 } from '@platform/integrations';
@@ -41,6 +42,29 @@ const PROVIDER_DIRECTORIES: readonly string[] = readdirSync(PROVIDER_ROOT, {
  * The keys are compared with the disk in both directions below, so this is a list of *recipes* and
  * not a list of providers: a missing recipe is a failure rather than a silent exclusion.
  */
+/**
+ * Providers whose configuration holds **no** URL, each with the reason — so there is no URL field to
+ * hold to the scheme obligation, and the case below asserts the schema refuses one rather than
+ * skipping the provider silently.
+ */
+const NO_CONFIG_URL: Readonly<
+  Record<
+    string,
+    {
+      readonly schema: { safeParse(value: unknown): { success: boolean } };
+      readonly valid: Record<string, unknown>;
+      readonly reason: string;
+    }
+  >
+> = {
+  'slack-dm': {
+    schema: slackDmConfigSchema,
+    valid: { team_id: 'T0FAKETEAM1' },
+    reason:
+      'Slack’s API root is fixed in the provider and not settable (TD-039 decision 3); only the registration factory takes another, which no request reaches',
+  },
+};
+
 const CASES: Readonly<Record<string, ConfigUrlCase>> = {
   gitlab: {
     provider: 'gitlab',
@@ -92,7 +116,8 @@ describe('provider config URLs', () => {
   it('has a case for every provider directory on disk, and no case for a directory that is gone', () => {
     // TD-039 decision 7: a provider that makes no HTTP request has no config URL — `smtp` names a
     // bare host (`not-http.ts`, closed to `smtp` alone).
-    expect(Object.keys(CASES).sort()).toEqual(
+    // S-31.4: a provider whose URL is fixed in its registration names none (`NO_CONFIG_URL`).
+    expect([...Object.keys(CASES), ...Object.keys(NO_CONFIG_URL)].sort()).toEqual(
       PROVIDER_DIRECTORIES.filter((provider) => !NOT_HTTP_PROVIDERS.has(provider)),
     );
   });
@@ -126,6 +151,22 @@ describe('provider config URLs', () => {
   for (const provider of PROVIDER_DIRECTORIES.filter((p) => !NOT_HTTP_PROVIDERS.has(p))) {
     describe(provider, () => {
       const testCase = CASES[provider];
+      const noUrl = NO_CONFIG_URL[provider];
+      if (testCase === undefined && noUrl !== undefined) {
+        it('holds no URL in its configuration, and refuses one', () => {
+          expect(noUrl.schema.safeParse(noUrl.valid).success, 'the control document parses').toBe(
+            true,
+          );
+          for (const field of ['base_url', 'site_url', 'url']) {
+            expect(
+              noUrl.schema.safeParse({ ...noUrl.valid, [field]: 'https://elsewhere.example.test' })
+                .success,
+              `${field} is not a key of this strict schema`,
+            ).toBe(false);
+          }
+        });
+        return;
+      }
       if (testCase === undefined) {
         it('has a config-URL case', () => {
           expect.unreachable(`no ConfigUrlCase for provider directory "${provider}"`);

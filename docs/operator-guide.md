@@ -839,7 +839,7 @@ envelope, and is never readable again: the screen and `GET /api/org/notification
 declare the SMTP server's host, and `api.telegram.org` or `slack.com` for those channels, or the save
 is refused `403 integration_host_not_permitted`. One channel per kind; removing one destroys its
 credential and keeps its row for the audit; the same kind can then be set up again, as a new channel.
-**Email (SMTP)** ships since S-31.2 (Slack follows): `host`, `port`, `tls` (`starttls` or
+**Email (SMTP)** ships since S-31.2: `host`, `port`, `tls` (`starttls` or
 `implicit` — there is no unencrypted mode, TLS 1.2 or later, the certificate always checked),
 `username`, `from_address`, `from_name` and the password (at least 8 characters). Its setup guide —
 on the card, and in `packages/integrations/src/providers/smtp/setup-guide.md` — covers Gmail with an
@@ -852,6 +852,16 @@ own `POST /api/auth/send-verification-email` is not served, and its hook sends o
 real message to the administrator's own verified address. Every send — the test, a verification
 link — is one row of the audit (`integration_actions`, action `send_notification`), which names its
 purpose and never the message.
+**Slack direct messages** (`slack-dm`) ship since S-31.4. A `slack-dm` channel's host is fixed at `https://slack.com/api` (not settable), so
+`slack.com` must be declared even if nothing else names it. Its save makes two `auth.test` calls
+through the executor — the pasted token's and the organisation's Slack chat account's — and refuses
+`409 slack_workspace_mismatch` when the two workspaces differ (a linked Slack member id names a person
+only in its own workspace), or `409 slack_workspace_unverified` when either cannot be asked; a refused
+save keeps no live channel and no credential. The Slack app needs its **Messages tab** on (read-only):
+the shipped manifest has it since S-31.4, and an app created from an older one is edited and
+**reinstalled** (`packages/integrations/src/providers/slack-dm/setup-guide.md`). No new scope:
+`chat.postMessage` to a user id needs `chat:write` only, as Slack documents it — the live measurement
+is open in `docs/TODO.md`. **Send test** on the Slack card sends the administrator a real direct message at their linked Slack account. At every send the channel asks Slack again which workspace each live Slack chat account is in, and sends nothing when its saved workspace is no longer that one, or when a chat account cannot be asked.
 
 **Telegram ships** (S-31.3; its setup guide is on the card): declare `api.telegram.org`, create the
 bot with BotFather, and paste its username and token. The platform reads the bot's messages by

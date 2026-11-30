@@ -57,6 +57,11 @@ export const YOUR_ACCOUNTS_WORDS = {
     'Your own Jira and GitLab accounts. Questions you answer and plans you approve from a linked account count as yours, and tasks assigned to it are yours here.',
   listLabel: 'Your linked accounts',
   noneTitle: 'No account is linked to you yet',
+  // S-31.4: Slack direct messages go only to a linked Slack account, which only an administrator
+  // can state (no self-service code reaches a Slack DM), so the page says who to ask.
+  slackHintTitle: 'Slack direct messages need your Slack account linked',
+  slackHint:
+    'If your organisation sends personal notifications over Slack, they reach you only once your Slack account is linked to you. Ask an administrator to link it under Settings → Linked accounts, with your Slack member id (in Slack: your profile → ⋯ → Copy member ID).',
   noneHint:
     'Link your Jira or GitLab account so what you answer and approve there counts, and tasks assigned to you there reach you here.',
   linkedOn: (date: string): string => `linked ${date}`,

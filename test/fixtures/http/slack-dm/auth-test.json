@@ -1,0 +1,38 @@
+{
+  "interactions": [
+    {
+      "method": "POST",
+      "path": "/auth.test",
+      "match": { "token": "accepted" },
+      "status": 200,
+      "body": {
+        "ok": true,
+        "url": "https://agentic-fake.slack.com/",
+        "team": "Agentic Fake Workspace",
+        "user": "agentic",
+        "team_id": "T0FAKETEAM1",
+        "user_id": "U0FAKEBOT01",
+        "bot_id": "B0FAKEBOT01"
+      },
+      "source": {
+        "url": "https://docs.slack.dev/reference/methods/auth.test",
+        "retrieved": "2026-11-30",
+        "kind": "documented-adapted",
+        "note": "The page's example response (ok, url, team, user, team_id, user_id) with values replaced by obviously fake ones (BD-002); `bot_id` added because the page states that a bot token's response carries it, and this channel always authenticates with a bot token. `team_id` is the member the save check stores."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/auth.test",
+      "match": { "token": "refused" },
+      "status": 200,
+      "body": { "ok": false, "error": "invalid_auth" },
+      "source": {
+        "url": "https://docs.slack.dev/reference/methods/auth.test",
+        "retrieved": "2026-11-30",
+        "kind": "documented-adapted",
+        "note": "`invalid_auth` from the page's error list, in the Web API's documented `{ok: false, error}` envelope (https://docs.slack.dev/apis/web-api/). Slack answers it with HTTP 200, which is why the client maps the slug and not the status."
+      }
+    }
+  ]
+}
