@@ -3,7 +3,7 @@
 The live backlog of the lean loop (technical/14): one line per open finding, nothing else.
 `PROGRESS.md` is frozen history, and each entry's full text, evidence and "done" criteria stay there;
 the # column is the entry's original number, so cite it as `PROGRESS #NNN`. To add an item, append one
-line with the next free number (in the UI session's block 1300–1399 the highest is 1396 — S-25.13 took 1354–1356, S-25.15 1362–1364, S-25.15 part B 1365–1368, S-25.16 1369–1371, S-25.20 1372–1377, S-25.21 1378–1381, S-25.22 1384–1385, S-25.23 1387–1388, S-25.17 1380, S-25.18 1390–1392, S-25.19 1393–1395, the owner's browser take-over 1396; 1357–1359, 1382–1383, 1386 and 1389 are unused — so the next is **1397**; outside that block the highest is 1669 — 1656 and 1657 were each given twice, to BD-034's follow-ups (closed) and to the ticket typeahead (open) — so the next free number there is **1682** (S-30.2 took 1667–1669, the ownership follow-ups 1670–1678); 1624 was assigned to S-28.21 out of order), its grade
+line with the next free number (in the UI session's block 1300–1399 the highest is 1396 — S-25.13 took 1354–1356, S-25.15 1362–1364, S-25.15 part B 1365–1368, S-25.16 1369–1371, S-25.20 1372–1377, S-25.21 1378–1381, S-25.22 1384–1385, S-25.23 1387–1388, S-25.17 1380, S-25.18 1390–1392, S-25.19 1393–1395, the owner's browser take-over 1396; 1357–1359, 1382–1383, 1386 and 1389 are unused — so the next is **1397**; outside that block the highest is 1669 — 1656 and 1657 were each given twice, to BD-034's follow-ups (closed) and to the ticket typeahead (open) — so the next free number there is **1683** (S-30.2 took 1667–1669, the ownership follow-ups 1670–1678); 1624 was assigned to S-28.21 out of order), its grade
 (blocker/major/minor/nit) and its owner (a slice or WP, or "—"), in the same PR as the slice that found it.
 To close one, move its line to "Closed" below with the merge sha or PR, or delete it and say so in that
 slice's LEDGER line.
@@ -12,6 +12,7 @@ Sorted by grade (major, minor, nit, then ungraded), then by number. "?" means th
 
 | # | Grade | Owner | Item |
 |---|---|---|---|
+| 1682 | minor | S-31.2 | TD-039 decision 7: the SMTP channel's redaction test plants the base64 forms AUTH PLAIN (`\0user\0pass`) and AUTH LOGIN (user, password, each base64) put on the wire, and finds neither in an error, an audit row, `integrations.health` or a log line (#212 review). |
 | 1681 | nit | — | `scripts/gitleaks.mjs` prefers `node_modules/.bin/gitleaks` whenever the file exists, so a worktree installed with `--ignore-scripts` (the wrapper present, its binary never downloaded) fails the pre-commit scan with *Binary not found* even when `gitleaks` is on PATH; probing the wrapper (`version`) before choosing it would fall through to PATH (found at S-31.1, worked around with a local symlink). |
 | 1679 | minor | S-31.2 | Rate-limit the member-triggered *Verify your email* send (per person and per channel), so the button cannot be used to spam an address or burn the SMTP account's quota (#211 review) |
 | 1624 | minor | — | S-28.21 made the clock an **organisation** setting only (`display.clock`, 24-hour by default): there is no user-preference store, so a person cannot override it for themselves. Add one (a per-user `display.clock` that overrides the organisation's, read by `app/clock.tsx`) |

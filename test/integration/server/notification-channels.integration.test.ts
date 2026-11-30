@@ -14,7 +14,7 @@
  * - **Every read answers `{set, updated_at}`** per credential field, never a value.
  */
 import { createRequire } from 'node:module';
-import { db } from '@platform/infrastructure';
+import { db, secrets as secretAdapters } from '@platform/infrastructure';
 import { FAKE_NOTIFICATION_CATALOGUE_ENTRY } from '@platform/integrations';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
@@ -30,6 +30,7 @@ const SECRET_KEY = 'not-a-real-app-secret-key-s311-channels-0000';
 /** Obviously fake (BD-002), shaped past any provider's token pattern (standing rule 93). */
 const FIRST = 'FAKE-s311-first-password-0000000000';
 const SECOND = 'FAKE-s311-second-password-000000000';
+const SIGNING = 'FAKE-s311-signing-key-00000000000000';
 
 const fromServer = createRequire(new URL('../../../apps/server/package.json', import.meta.url));
 type FastifyInstance = Parameters<typeof registerNotificationChannelRoutes>[0];
@@ -61,8 +62,36 @@ const create = (key: string, password: string, host = 'mail.example.test') =>
     method: 'POST',
     url: '/api/org/notification-channels',
     headers: { 'idempotency-key': key },
-    payload: { provider: 'fake-notification', config: { host }, secrets: { password } },
+    payload: {
+      provider: 'fake-notification',
+      config: { host },
+      secrets: { password, signing_key: SIGNING },
+    },
   });
+
+const patch = (channelId: string, payload: object, key?: string) =>
+  app.inject({
+    method: 'PATCH',
+    url: `/api/org/notification-channels/${channelId}`,
+    ...(key === undefined ? {} : { headers: { 'idempotency-key': key } }),
+    payload,
+  });
+
+/** Each sealed row's id by the field it holds, read with the key (the test's privilege, not a route's). */
+const rowsByField = async (channelId: string): Promise<Record<string, string>> => {
+  const key = secretAdapters.deriveSecretKey(SECRET_KEY);
+  const { rows } = await pool.query<{ id: string; ciphertext: Buffer }>(
+    'select id, ciphertext from secrets where id = any($1::uuid[])',
+    [await secretIdsOf(channelId)],
+  );
+  return Object.fromEntries(
+    rows.map((row) => [
+      (JSON.parse(secretAdapters.openSecret(key, row.ciphertext, row.id)) as { field: string })
+        .field,
+      row.id,
+    ]),
+  );
+};
 
 const codeOf = (response: { json: () => unknown }): string =>
   (response.json() as { error: { code: string } }).error.code;
@@ -139,7 +168,7 @@ describe('notification channels, stored', () => {
     expect(answer.channel.secrets.password?.updated_at).not.toBeNull();
     expect(first.body).not.toContain(FIRST);
     const sealed = await secretIdsOf(channelId);
-    expect(sealed).toHaveLength(1);
+    expect(sealed).toHaveLength(2);
 
     // The same key and body: a replay — 200, performed false, nothing sealed again.
     const replay = await create('s311-create', FIRST);
@@ -171,46 +200,81 @@ describe('notification channels, stored', () => {
     const plain = configHashOf({
       provider: 'fake-notification',
       config: { host: 'mail.example.test' },
-      secrets: { password: FIRST },
+      secrets: { password: FIRST, signing_key: SIGNING },
     });
     expect(rows[0]?.body_digest).toMatch(/^[0-9a-f]{32}$/);
     expect(rows[0]?.body_digest).not.toBe(plain);
   });
 
-  it('keeps a credential a PATCH leaves out, and replaces one it sends', async () => {
-    const before = await secretIdsOf(channelId);
-    const keep = await app.inject({
-      method: 'PATCH',
-      url: `/api/org/notification-channels/${channelId}`,
-      payload: { config: { host: 'smtp.example.test' } },
-    });
+  it('keeps a credential a PATCH leaves out, and replaces only the one it sends', async () => {
+    const before = await rowsByField(channelId);
+    expect(Object.keys(before).sort()).toEqual(['password', 'signing_key']);
+    const keep = await patch(channelId, { config: { host: 'smtp.example.test' } });
     expect(keep.statusCode, keep.body).toBe(200);
     expect((keep.json() as ChannelAnswer).channel.config).toEqual({ host: 'smtp.example.test' });
-    expect(await secretIdsOf(channelId)).toEqual(before);
-    expect(await secretRowsOf(before)).toBe(1);
+    expect(await rowsByField(channelId)).toEqual(before);
 
-    const replace = await app.inject({
-      method: 'PATCH',
-      url: `/api/org/notification-channels/${channelId}`,
-      payload: { secrets: { password: SECOND } },
+    // Rotate one field: its row is replaced and deleted, the other field's row is untouched.
+    const rotate = await patch(channelId, { secrets: { password: SECOND } });
+    expect(rotate.statusCode, rotate.body).toBe(200);
+    expect(rotate.body).not.toContain(SECOND);
+    const after = await rowsByField(channelId);
+    expect(after.signing_key).toBe(before.signing_key);
+    expect(after.password).not.toBe(before.password);
+    expect(await secretRowsOf([before.password as string])).toBe(0);
+    expect(await secretRowsOf(Object.values(after))).toBe(2);
+  });
+
+  it('honours an Idempotency-Key on PATCH through the keyed digest', async () => {
+    const before = await rowsByField(channelId);
+    const first = await patch(channelId, { secrets: { password: FIRST } }, 's311-patch');
+    expect(first.statusCode, first.body).toBe(200);
+    expect((first.json() as ChannelAnswer).performed).toBe(true);
+    const sealed = await rowsByField(channelId);
+    expect(sealed.password).not.toBe(before.password);
+
+    // The same key and body: a replay that seals nothing.
+    const replay = await patch(channelId, { secrets: { password: FIRST } }, 's311-patch');
+    expect(replay.statusCode, replay.body).toBe(200);
+    expect((replay.json() as ChannelAnswer).performed).toBe(false);
+    expect(await rowsByField(channelId)).toEqual(sealed);
+
+    // The same key with a different credential: refused, nothing sealed.
+    const reused = await patch(channelId, { secrets: { password: SECOND } }, 's311-patch');
+    expect(reused.statusCode, reused.body).toBe(409);
+    expect(codeOf(reused)).toBe('idempotency_key_reused');
+    expect(await rowsByField(channelId)).toEqual(sealed);
+
+    // The stored digest is the keyed one, never configHashOf of the plain body.
+    const { rows } = await pool.query<{ body_digest: string }>(
+      `select body_digest from command_idempotency
+        where action = 'notification_channel.write' and idempotency_key = 's311-patch'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.body_digest).not.toBe(
+      configHashOf({ channel_id: channelId, secrets: { password: FIRST } }),
+    );
+  });
+
+  it('refuses a PATCH to a host nobody declared with 403, sealing nothing', async () => {
+    const before = await rowsByField(channelId);
+    const refused = await patch(channelId, {
+      config: { host: 'evil.example.test' },
+      secrets: { password: SECOND },
     });
-    expect(replace.statusCode, replace.body).toBe(200);
-    expect(replace.body).not.toContain(SECOND);
-    const after = await secretIdsOf(channelId);
-    expect(after).toHaveLength(1);
-    expect(after).not.toEqual(before);
-    // The old row is gone, the new one is there.
-    expect(await secretRowsOf(before)).toBe(0);
-    expect(await secretRowsOf(after)).toBe(1);
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(codeOf(refused)).toBe('integration_host_not_permitted');
+    expect(await rowsByField(channelId)).toEqual(before);
+    const { rows } = await pool.query<{ host: string }>(
+      "select config ->> 'host' as host from integrations where id = $1",
+      [channelId],
+    );
+    expect(rows[0]?.host).toBe('smtp.example.test');
   });
 
   it('refuses an empty credential value with 400 and changes nothing', async () => {
     const before = await secretIdsOf(channelId);
-    const empty = await app.inject({
-      method: 'PATCH',
-      url: `/api/org/notification-channels/${channelId}`,
-      payload: { secrets: { password: '' } },
-    });
+    const empty = await patch(channelId, { secrets: { password: '' } });
     expect(empty.statusCode, empty.body).toBe(400);
     expect(await secretIdsOf(channelId)).toEqual(before);
   });
@@ -225,7 +289,7 @@ describe('notification channels, stored', () => {
     ).items;
     expect(items.map((item) => item.id)).toEqual(['fake-notification']);
     const states = items[0]?.channel?.secrets;
-    expect(Object.keys(states ?? {})).toEqual(['password']);
+    expect(Object.keys(states ?? {})).toEqual(['password', 'signing_key']);
     expect(states?.password?.set).toBe(true);
     expect(typeof states?.password?.updated_at).toBe('string');
     expect(response.body).not.toContain(FIRST);
@@ -240,7 +304,7 @@ describe('notification channels, stored', () => {
     });
     expect(retired.statusCode, retired.body).toBe(200);
     const answer = retired.json() as ChannelAnswer & { destroyed_secrets: number };
-    expect(answer.destroyed_secrets).toBe(1);
+    expect(answer.destroyed_secrets).toBe(2);
     expect(answer.channel.retired_at).not.toBeNull();
     expect(answer.channel.secrets.password?.set).toBe(false);
     expect(await secretRowsOf(before)).toBe(0);

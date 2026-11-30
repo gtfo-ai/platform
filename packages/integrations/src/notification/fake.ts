@@ -34,6 +34,8 @@
  *  5. **Kinder, stated — no rate limit, no quota, no unreachable recipient** unless a test scripts
  *     `unreachable`, which makes `send` to that recipient a `forbidden` (Telegram's blocked bot).
  *  6. **Different — message ids are sequential** (`fake-1`, `fake-2`, …).
+ *  7. **Different — two credential fields, `password` and `signing_key`**, so omit = keep is proven
+ *     on a channel whose other credential survives a rotation; only `password` is ever quoted.
  */
 import {
   bindingSecretRedactor,
@@ -71,6 +73,11 @@ export const fakeNotificationConfigSchema = z.strictObject({
   sender: z.string().min(1).max(160).default('Agentic'),
   /** The credential — a secret field, sealed into `secrets`, never stored in `config`. */
   password: z.string().min(1).max(4096),
+  /**
+   * A second credential field, so a change that rotates one field and keeps the other is testable
+   * (omit = keep, TD-039 decision 2) — the shape SMTP's user and password will have.
+   */
+  signing_key: z.string().min(1).max(4096),
 });
 
 export interface FakeNotificationOptions {
@@ -183,7 +190,7 @@ export const fakeNotificationRegistration = (
   type: 'notification',
   displayName: 'Fake notification channel',
   configSchema: fakeNotificationConfigSchema,
-  secretFields: ['password'],
+  secretFields: ['password', 'signing_key'],
   setupGuidePath: 'packages/integrations/src/notification/fake-setup-guide.md',
   agentTooling: null,
   derivedEgressUrls: (config) =>

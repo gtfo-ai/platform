@@ -132,7 +132,9 @@ const ChannelCard = ({
   const [removing, setRemoving] = useState(false);
   const fields = provider.config_fields.filter((field) => field.kind !== 'other');
   const saving = commands.create.isPending || commands.update.isPending;
-  const saveError = commands.create.error ?? commands.update.error;
+  // Kept here rather than read off the mutation: the mutation is reset after every answer, because
+  // its `variables` hold the pasted credential (the module note).
+  const [saveError, setSaveError] = useState<unknown>(null);
 
   const clearSecrets = (): void => {
     setSecrets({});
@@ -142,6 +144,7 @@ const ChannelCard = ({
     event.preventDefault();
     if (saving || retired) return;
     setSaved(false);
+    setSaveError(null);
     const pasted = Object.fromEntries(
       Object.entries(secrets).filter(([, value]) => value.length > 0),
     );
@@ -154,10 +157,17 @@ const ChannelCard = ({
       onSuccess: () => {
         setSaved(true);
       },
-      onSettled: clearSecrets,
+      onError: (error: unknown) => {
+        setSaveError(error);
+      },
+      onSettled: () => {
+        clearSecrets();
+        // Drop the request — and the credential in its variables — from React Query's state.
+        commands.create.reset();
+        commands.update.reset();
+      },
     };
     if (channel === null) {
-      commands.update.reset();
       commands.create.mutate(
         { provider: provider.id, config: typedConfig, secrets: pasted },
         settled,
@@ -169,7 +179,6 @@ const ChannelCard = ({
         (field) => (config[field.name] ?? '') === '' && channel.config[field.name] !== undefined,
       )
       .map((field) => field.name);
-    commands.create.reset();
     commands.update.mutate(
       {
         channelId: channel.id,
@@ -184,8 +193,9 @@ const ChannelCard = ({
   };
 
   return (
-    <li>
-      <Card className="flex flex-col gap-3" data-notification-provider={provider.id}>
+    // The provider's mark on the item: `Card` passes no attribute through.
+    <li data-notification-provider={provider.id}>
+      <Card className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-semibold">
             <UntrustedText value={provider.display_name} />

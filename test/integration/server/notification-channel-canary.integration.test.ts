@@ -14,9 +14,9 @@
  * Then the canary is looked for — and found **nowhere** — in every response body, every pino line
  * the app and the executor wrote (the request lifecycle and `apiErrorHandler`, production's), every
  * report the error-reporting hook (`reportingLogHook`, `error-reporting.ts`) received, and the
- * `events`, `human_actions`, `command_idempotency`, `integration_actions` rows and the channel's
- * `integrations.config` and `health`. It is found **only** by opening the channel's `secrets` row
- * with the key.
+ * tables acceptance 3 names: `events`, `human_actions`, `command_idempotency`,
+ * `integration_actions`, and `integrations.config` and `health`. It scans **those** tables, not every
+ * table of the schema. It is found **only** by opening the channel's `secrets` row with the key.
  *
  * **Calibrated** (checklist item 3): the scanner is first shown a calibration value planted in a
  * log line at `error` and a string, and must find it in the lines, the reports and the string —
@@ -60,6 +60,8 @@ const SECRET_KEY = 'not-a-real-app-secret-key-s311-canary-00000';
 const CANARY = `FAKE-canary-${randomBytes(12).toString('hex')}`;
 /** The scanner's calibration value — planted on purpose, and must be found. */
 const CALIBRATION = `FAKE-calibration-${randomBytes(12).toString('hex')}`;
+/** The fake's second credential field; not the canary. */
+const SIGNING = 'FAKE-s311-canary-signing-key-0000000';
 
 const fromServer = createRequire(new URL('../../../apps/server/package.json', import.meta.url));
 type FastifyInstance = Parameters<typeof registerNotificationChannelRoutes>[0];
@@ -206,7 +208,7 @@ describe('the planted-credential canary (TD-039 decision 2)', () => {
       payload: {
         provider: 'fake-notification',
         config: { host: 'evil.example.test' },
-        secrets: { password: CANARY },
+        secrets: { password: CANARY, signing_key: SIGNING },
       },
     });
     expect(refusedHost.statusCode, refusedHost.body).toBe(403);
@@ -221,7 +223,7 @@ describe('the planted-credential canary (TD-039 decision 2)', () => {
       payload: {
         provider: 'fake-notification',
         config: { host: 'mail.example.test' },
-        secrets: { password: `${CANARY}${'x'.repeat(4096)}` },
+        secrets: { password: `${CANARY}${'x'.repeat(4096)}`, signing_key: SIGNING },
       },
     });
     expect(tooLong.statusCode, tooLong.body).toBe(400);
@@ -233,7 +235,7 @@ describe('the planted-credential canary (TD-039 decision 2)', () => {
       payload: {
         provider: 'fake-notification',
         config: { host: 'mail.example.test' },
-        secrets: { password: CANARY },
+        secrets: { password: CANARY, signing_key: SIGNING },
       },
     });
     expect(saved.statusCode, saved.body).toBe(201);
@@ -296,9 +298,11 @@ describe('the planted-credential canary (TD-039 decision 2)', () => {
         where i.id = $1`,
       [channelId],
     );
-    expect(rows).toHaveLength(1);
-    const row = rows[0] as { id: string; ciphertext: Buffer };
-    expect(row.ciphertext.toString('latin1')).not.toContain(CANARY);
-    expect(secretAdapters.openSecret(key, row.ciphertext, row.id)).toContain(CANARY);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.ciphertext.toString('latin1')).not.toContain(CANARY);
+    }
+    const opened = rows.map((row) => secretAdapters.openSecret(key, row.ciphertext, row.id));
+    expect(opened.filter((plaintext) => plaintext.includes(CANARY))).toHaveLength(1);
   });
 });

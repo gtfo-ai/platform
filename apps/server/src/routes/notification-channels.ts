@@ -574,7 +574,7 @@ export const registerNotificationChannelRoutes = async (
       });
       const outcome = await probeNotificationChannel({
         executor: testing.executor,
-        port,
+        channel: port,
         redactor,
         payload: { provider: row.provider },
         now,

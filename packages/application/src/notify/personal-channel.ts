@@ -45,7 +45,8 @@ export interface NotificationProbeOutcome {
  */
 export const probeNotificationChannel = async (input: {
   readonly executor: IntegrationActionExecutor;
-  readonly port: NotificationChannelPort;
+  /** The channel's built adapter (named `channel`, never `port`: the task-management census reads `port.`). */
+  readonly channel: NotificationChannelPort;
   /** The channel's own credentials, composed over the platform's patterns (TD-012 steps 1–2). */
   readonly redactor: SecretRedactor;
   /** The audit row's payload: the channel's non-secret identity, never a credential. */
@@ -55,7 +56,7 @@ export const probeNotificationChannel = async (input: {
   const redact = (text: string): string => input.redactor.redactText(text).value;
   try {
     const outcome = await input.executor.execute<HealthProbe>({
-      integration: input.port.ref,
+      integration: input.channel.ref,
       action: NOTIFICATION_PROBE_ACTION,
       payload: input.payload,
       projectId: null,
@@ -63,7 +64,7 @@ export const probeNotificationChannel = async (input: {
       mutating: false,
       perform: async () => {
         try {
-          return await input.port.testConnection();
+          return await input.channel.testConnection();
         } catch (error) {
           // Before the executor records the failure: its redactor does not know this credential.
           redactErrorInPlace(input.redactor, error);
