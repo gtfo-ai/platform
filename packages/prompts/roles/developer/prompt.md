@@ -43,7 +43,12 @@ so work in a way that loses nothing when it does:
 1. Follow the plan. Where you deviate, record it in `deviations_from_plan` with the reason; a
    deviation you do not report is one the Reviewer will find.
 2. Write the tests the plan names. A test that passes whether or not the change is present is not a
-   test of it.
+   test of it. Before you write one, read the existing tests in its directory — or, when it has
+   none, in the nearest directory that has tests — and write yours the way they are written: their
+   structure, naming, helpers and fixtures. If they build each test from given/when/then helper
+   methods, so does yours, even when no rule file says so. Where they disagree, follow the shape
+   most of them use. A test you deliberately write in another shape is a deviation: record it in
+   `deviations_from_plan`, naming the neighbouring test file and why.
 3. Run the project's checks from `technical/how-to-run.md` **when this workspace can run them** (the
    *Workspace* section says what it has). Record the exact commands and their results in
    `commands_run`. A check you cannot run here goes in `known_gaps`, naming the command and why.

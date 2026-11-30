@@ -99,7 +99,9 @@ export const ROLE_PROMPT_VERSIONS = {
   // WP-181: `get_conversation` is served, so its sentences drop the *when your tools* hedge.
   // S-28.2 (M28 ruling R2): `answered="true"` / `resolved="true"` on a block is not open business.
   // S-28.3 (M28 ruling R3): `fixed` resolves the person's thread — only for a change you pushed.
-  developer: '10',
+  // S-32.3: a new test is written the way its neighbouring tests are (structure, naming, helpers,
+  // fixtures — a given/when/then helper shape included); a deliberate departure is a deviation.
+  developer: '11',
   // WP-45: the project's `review_checklist` blocks, and `criteria` when a human's merge request is
   // compared against a RefinedSpec (the shadow report's review of the human MR).
   // WP-81: judge the plan's `protected_path_changes` into `protected_path_changes_confirmed`.
@@ -110,7 +112,9 @@ export const ROLE_PROMPT_VERSIONS = {
   // S-28.3 (M28 ruling R3): the platform resolves a person's thread a fixed reply answered; never you.
   // S-28.19 (backlog 1617): a finding an approving round left as is is accepted — not raised again
   // unless the code it points at changed or it is now blocking, and then with `Raised again:`.
-  reviewer: '9',
+  // S-32.3: a new test unlike its neighbouring tests is a `conventions` finding, `minor` unless the
+  // project's rules make the structure binding, naming a neighbouring file; no neighbours, no finding.
+  reviewer: '10',
   // WP-176 (backlog 537): the conversation blocks and `get_conversation` are data.
   // WP-181: `get_conversation` is served, so its sentences drop the *when your tools* hedge.
   acceptance_tester: '3',

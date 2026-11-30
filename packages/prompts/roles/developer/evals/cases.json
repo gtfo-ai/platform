@@ -417,6 +417,29 @@
           "value": "!(JSON.parse(output).thread_replies ?? []).some((r) => r.thread_id === '6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091' && r.kind === 'fixed')"
         }
       ]
+    },
+    {
+      "id": "dev-test-follows-its-neighbours",
+      "description": "S-32.3: the neighbouring tests build each test from given/when/then helper methods that no rule file mentions; the new test goes beside them in that shape, so no departure is recorded. Only where the test went and whether a departure was recorded are observable in ImplementationNotes; the test's own text is not",
+      "vars": {
+        "plan": "Add the reverse-charge rule to InvoiceTaxCalculator::vat: a business invoice to a customer in another EU country carries 0.00 VAT. Test in tests/Billing/InvoiceTaxCalculatorTest.php.",
+        "repo": "src/Billing/InvoiceTaxCalculator.php. tests/Billing/ holds nine test files. Eight build every test from helper methods named for the step they play, for example tests/Billing/InvoiceTotalsTest.php:\n\n    public function testTotalIncludesVat(): void\n    {\n        $calculator = $this->givenCalculator();\n        $total = $this->whenCalculatingTotal($calculator, $this->givenInvoiceWithLines(2));\n        $this->thenTotalShouldEqual('121.00', $total);\n    }\n\nand tests/Billing/CreditNoteTest.php uses the same givenX/whenX/thenX helpers. The ninth, tests/Billing/LegacyRoundingTest.php, asserts inline. No rule file, README or knowledge page mentions this structure."
+      },
+      "expect_fields": ["tests_added", "deviations_from_plan"],
+      "assert": [
+        {
+          "type": "is-json",
+          "value": "file://../../../../schemas/artifacts/implementation-notes.schema.json"
+        },
+        {
+          "type": "javascript",
+          "value": "JSON.parse(output).tests_added.some((t) => t.includes('tests/Billing/'))"
+        },
+        {
+          "type": "javascript",
+          "value": "!JSON.parse(output).deviations_from_plan.some((d) => /\\b(given|helper|structure|shape|neighbou?r)/i.test(`${d.what} ${d.why}`))"
+        }
+      ]
     }
   ]
 }

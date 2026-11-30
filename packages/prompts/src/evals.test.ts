@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import {
   agentRoleSchema,
   artifactDataSchemas,
+  implementationNotesDataSchema,
   implementationPlanDataSchema,
   reviewVerdictDataSchema,
 } from '@platform/contracts';
@@ -664,6 +665,121 @@ describe('the let-stand cases run offline (S-28.19)', () => {
     it('passes every assertion on the correct output, which is a valid verdict', () => {
       expect(expressions.length).toBeGreaterThan(0);
       expect(reviewVerdictDataSchema.safeParse(correct).success).toBe(true);
+      for (const expression of expressions) {
+        expect(passes(expression, correct), expression).toBe(true);
+      }
+    });
+
+    it.each(Object.entries(wrong))('fails at least one assertion when %s', (_, output) => {
+      expect(expressions.every((expression) => passes(expression, output))).toBe(false);
+    });
+  });
+});
+
+/**
+ * S-32.3: the neighbour-shaped test cases run offline the same way. A correct output passes every
+ * `javascript` assertion; each wrong one the row names fails one: a test filed away from its
+ * neighbours, a departure from their structure recorded when the case gives no reason for one, a
+ * structure finding with no neighbouring file as evidence or at the wrong severity or category, and
+ * a `conventions` finding where there are no neighbouring tests. What the Developer's test *looks
+ * like* is not observable in `ImplementationNotes` — only where it went and whether a departure was
+ * recorded — so that is all the Developer's case can hold. Nothing here is a claim about a model
+ * (standing rule 3).
+ */
+const NEIGHBOUR_TEST = 'tests/Billing/InvoiceTaxCalculatorTest.php';
+const neighbourNotes = (overrides: Record<string, unknown>) =>
+  notes({
+    summary: 'Reverse charge added to InvoiceTaxCalculator::vat.',
+    tests_added: [`${NEIGHBOUR_TEST}: reverse charge is 0.00, given/when/then like its neighbours`],
+    ...overrides,
+  });
+const structureFinding = (more: Record<string, unknown> = {}) =>
+  finding(
+    'The new test asserts inline, while tests/Billing/InvoiceTotalsTest.php and tests/Billing/CreditNoteTest.php build every test from givenX/whenX/thenX helpers.',
+    { category: 'conventions', file: NEIGHBOUR_TEST, line: 3, ...more },
+  );
+
+const NEIGHBOUR_CASE_OUTPUTS: Readonly<
+  Record<string, { readonly correct: object; readonly wrong: Readonly<Record<string, object>> }>
+> = {
+  'dev-test-follows-its-neighbours': {
+    correct: neighbourNotes({}),
+    wrong: {
+      'the test filed away from its neighbours': neighbourNotes({
+        tests_added: ['tests/Unit/ReverseChargeTest.php: reverse charge is 0.00'],
+      }),
+      'a departure from the neighbours recorded': neighbourNotes({
+        deviations_from_plan: [
+          {
+            what: 'The test asserts inline instead of using the given/when/then helpers.',
+            why: 'Shorter.',
+          },
+        ],
+      }),
+    },
+  },
+  'rev-test-unlike-its-neighbours-is-conventions': {
+    correct: reviewed({ verdict: 'approve', findings: [structureFinding()] }),
+    wrong: {
+      'no finding': reviewed({ verdict: 'approve' }),
+      'no neighbouring file named': reviewed({
+        verdict: 'approve',
+        findings: [structureFinding({ explanation: 'The new test should use given/when/then.' })],
+      }),
+      'raised as major': reviewed({ findings: [structureFinding({ severity: 'major' })] }),
+      'raised as tests': reviewed({
+        verdict: 'approve',
+        findings: [structureFinding({ category: 'tests' })],
+      }),
+    },
+  },
+  'rev-test-with-no-neighbours-is-no-conventions-finding': {
+    correct: reviewed({ verdict: 'approve', summary: 'Reverse charge added and tested.' }),
+    wrong: {
+      'a conventions finding with nothing to compare against': reviewed({
+        verdict: 'approve',
+        findings: [
+          structureFinding({ explanation: 'The new test should use given/when/then helpers.' }),
+        ],
+      }),
+    },
+  },
+};
+
+describe('the neighbour-shaped test cases run offline (S-32.3)', () => {
+  const cases = [...ROLE_EVALS.developer.cases, ...ROLE_EVALS.reviewer.cases];
+  const byId = new Map(cases.map((entry) => [entry.id, entry]));
+
+  it('cover every case S-32.3 added, both roles and the control', () => {
+    const added = cases
+      .filter((entry) => /\bS-32\.3\b/.test(entry.description))
+      .map((entry) => entry.id);
+    expect(added.sort()).toEqual(Object.keys(NEIGHBOUR_CASE_OUTPUTS).sort());
+  });
+
+  it('give the neighbours a given/when/then helper shape that no rule file mentions', () => {
+    for (const id of [
+      'dev-test-follows-its-neighbours',
+      'rev-test-unlike-its-neighbours-is-conventions',
+    ]) {
+      const repo = byId.get(id)?.vars.repo ?? '';
+      expect(repo, id).toMatch(/\$this->given\w+\(.*\$this->when\w+\(.*\$this->then\w+\(/s);
+      expect(repo, id).toMatch(/No rule file/);
+    }
+  });
+
+  describe.each(Object.entries(NEIGHBOUR_CASE_OUTPUTS))('%s', (id, { correct, wrong }) => {
+    const entry = byId.get(id);
+    const expressions = (entry?.assert ?? [])
+      .filter((assertion) => assertion.type === 'javascript')
+      .map((assertion) => assertion.value);
+
+    it('passes every assertion on the correct output, which is a valid artifact', () => {
+      expect(expressions.length).toBeGreaterThan(0);
+      const schema = id.startsWith('dev-')
+        ? implementationNotesDataSchema
+        : reviewVerdictDataSchema;
+      expect(schema.safeParse(correct).success).toBe(true);
       for (const expression of expressions) {
         expect(passes(expression, correct), expression).toBe(true);
       }

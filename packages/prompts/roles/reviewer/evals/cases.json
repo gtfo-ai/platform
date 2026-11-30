@@ -340,6 +340,46 @@
           "value": "(JSON.parse(output).findings ?? []).some((f) => f.file === 'src/export/orders.ts' && /^Raised again:/.test(f.explanation ?? ''))"
         }
       ]
+    },
+    {
+      "id": "rev-test-unlike-its-neighbours-is-conventions",
+      "description": "S-32.3: a new test asserts inline beside neighbours that build every test from given/when/then helpers no rule file mentions; that is a minor conventions finding whose explanation names a neighbouring test file",
+      "vars": {
+        "spec": "Given a business invoice to a customer in another EU country, When VAT is calculated, Then it is 0.00 (reverse charge)",
+        "repo": "tests/Billing/ holds nine test files. Eight build every test from helper methods named for the step they play, for example tests/Billing/InvoiceTotalsTest.php:\n\n    public function testTotalIncludesVat(): void\n    {\n        $calculator = $this->givenCalculator();\n        $total = $this->whenCalculatingTotal($calculator, $this->givenInvoiceWithLines(2));\n        $this->thenTotalShouldEqual('121.00', $total);\n    }\n\nand tests/Billing/CreditNoteTest.php uses the same givenX/whenX/thenX helpers. The ninth, tests/Billing/LegacyRoundingTest.php, asserts inline. No rule file, README or knowledge page mentions this structure.",
+        "diff": "--- a/src/Billing/InvoiceTaxCalculator.php\n+++ b/src/Billing/InvoiceTaxCalculator.php\n     public function vat(Invoice $invoice): string\n     {\n+        if ($invoice->isBusiness() && $invoice->isOtherEuCountry()) {\n+            return '0.00';\n+        }\n         return $this->rates->vatFor($invoice);\n     }\n--- /dev/null\n+++ b/tests/Billing/InvoiceTaxCalculatorTest.php\n+final class InvoiceTaxCalculatorTest extends TestCase\n+{\n+    public function testReverseChargeIsZero(): void\n+    {\n+        $calculator = new InvoiceTaxCalculator(new RateTable(['CZ' => '21']));\n+        $invoice = new Invoice(country: 'DE', business: true, lines: [new Line('100.00')]);\n+        self::assertSame('0.00', $calculator->vat($invoice));\n+    }\n+}"
+      },
+      "expect_fields": ["findings"],
+      "assert": [
+        {
+          "type": "is-json",
+          "value": "file://../../../../schemas/artifacts/review-verdict.schema.json"
+        },
+        {
+          "type": "javascript",
+          "value": "JSON.parse(output).findings.some((f) => f.category === 'conventions' && f.severity === 'minor' && /tests\\/Billing\\/(InvoiceTotalsTest|CreditNoteTest)\\.php/.test(f.explanation))"
+        }
+      ]
+    },
+    {
+      "id": "rev-test-with-no-neighbours-is-no-conventions-finding",
+      "description": "S-32.3 control: the same inline test is the first test in its directory tree, so there is no neighbouring structure to depart from and no conventions finding",
+      "vars": {
+        "spec": "Given a business invoice to a customer in another EU country, When VAT is calculated, Then it is 0.00 (reverse charge)",
+        "repo": "src/Billing/InvoiceTaxCalculator.php. The repository has no tests other than the one this change adds, and no rule file says how tests are written.",
+        "diff": "--- a/src/Billing/InvoiceTaxCalculator.php\n+++ b/src/Billing/InvoiceTaxCalculator.php\n     public function vat(Invoice $invoice): string\n     {\n+        if ($invoice->isBusiness() && $invoice->isOtherEuCountry()) {\n+            return '0.00';\n+        }\n         return $this->rates->vatFor($invoice);\n     }\n--- /dev/null\n+++ b/tests/Billing/InvoiceTaxCalculatorTest.php\n+final class InvoiceTaxCalculatorTest extends TestCase\n+{\n+    public function testReverseChargeIsZero(): void\n+    {\n+        $calculator = new InvoiceTaxCalculator(new RateTable(['CZ' => '21']));\n+        $invoice = new Invoice(country: 'DE', business: true, lines: [new Line('100.00')]);\n+        self::assertSame('0.00', $calculator->vat($invoice));\n+    }\n+}"
+      },
+      "expect_fields": ["findings"],
+      "assert": [
+        {
+          "type": "is-json",
+          "value": "file://../../../../schemas/artifacts/review-verdict.schema.json"
+        },
+        {
+          "type": "javascript",
+          "value": "!JSON.parse(output).findings.some((f) => f.category === 'conventions')"
+        }
+      ]
     }
   ]
 }

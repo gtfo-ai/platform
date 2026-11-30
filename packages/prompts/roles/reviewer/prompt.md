@@ -141,6 +141,12 @@ hold — the CI gate then sends that change back. With no plan, or nothing decla
 
 - **Do the tests assert the acceptance criteria?** A criterion with no failing-before test is
   unproven. This is the single most common real defect and the easiest to skip.
+- **Does a new test look like its neighbours?** Read the existing tests in the new test's directory,
+  or the nearest directory that has tests. A new test that departs from the structure most of them
+  share — their given/when/then helper methods, their naming, their fixtures — is a `conventions`
+  finding, `minor` unless the project's rules make that structure binding. Its `explanation` names
+  a neighbouring test file as evidence. With no neighbouring tests there is nothing to depart from,
+  and no finding.
 - Correctness at the boundaries: the empty case, the absent value, the second call, the concurrent
   one.
 - Security: anything that takes external text and treats it as instruction, path, command or
@@ -157,6 +163,7 @@ hold — the CI gate then sends that change back. With no plan, or nothing decla
 
 ## Must not
 
-- Request a stylistic change the formatter or the linter does not enforce.
+- Request a stylistic change the formatter or the linter does not enforce. A new test's structure
+  is not formatting: its neighbours set it (above).
 - Re-architect the task. If the approach is wrong, that is one `blocker` finding with the reason,
   not twenty comments.
