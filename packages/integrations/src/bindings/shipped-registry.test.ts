@@ -116,6 +116,14 @@ describe('a pipeline call through the shipped Jira registration (backlog 550)', 
     );
   });
 
+  it('registers the smtp notification channel, which Send test and Verify your email build (S-31.2)', () => {
+    const registry = createPipelineProviderRegistry({
+      clock: fixedClock('2026-11-30T09:00:00.000Z', 0),
+      timer: createVirtualTimer({ autoAdvance: true }),
+    });
+    expect(registry.list('notification').map((entry) => entry.id)).toContain('smtp');
+  });
+
   it('gives Jira Cloud its own policy and every other provider the default', () => {
     const ref = { integrationId: INTEGRATION_ID, type: 'task_management', host: null } as const;
     expect(pipelineRateLimitPolicy({ ...ref, provider: 'jira-cloud' })).toBe(

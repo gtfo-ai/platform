@@ -243,6 +243,19 @@ describe('Verify your email (S-31.2)', () => {
     expect(delivered()).toEqual([]);
   });
 
+  it('sends nothing when Better Auth’s session-less branch is reached past the mount', async () => {
+    // Straight to the handler, as a path spelling the mount missed would arrive: the hook sends
+    // only inside `POST /api/me/email-verification`'s own ask (`withVerificationAsk`).
+    await auth.handler(
+      new Request(`${BASE_URL}/api/auth/send-verification-email`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: BASE_URL },
+        body: JSON.stringify({ email: 'second@example.test' }),
+      }),
+    );
+    expect(delivered()).toEqual([]);
+  });
+
   it('answers that no email channel is set up before an administrator sets one', async () => {
     const response = await ask(await signIn('person@example.test'));
     expect(`${response.statusCode} ${codeOf(response)}`).toBe('409 email_channel_not_configured');

@@ -157,14 +157,20 @@ export const toWebRequest = (
 export const REFUSED_AUTH_PATHS: readonly string[] = ['/api/auth/send-verification-email'];
 
 /**
- * Whether the mount refuses this request — compared on the normalised path (percent-escapes, case,
- * repeated and trailing slashes, the query string), so no spelling of the path reaches the endpoint.
+ * Whether the mount refuses this request — compared on the path `new URL` resolves (dot segments,
+ * backslashes, the query string), decoded, lower-cased and without repeated or trailing slashes, so
+ * no spelling of the path reaches the endpoint. It is the first of two guards: Better Auth's hook
+ * sends only inside `withVerificationAsk` (`better-auth.ts`), so a spelling this missed would still
+ * send nothing.
  */
 export const isRefusedAuthPath = (url: string): boolean => {
-  const raw = url.split(/[?#]/)[0] ?? '';
-  let decoded = raw;
+  // The pathname the handler passes on (`toWebRequest` parses `request.url` with `new URL`), so a
+  // dot segment (`/api/auth/x/../…`, `%2e%2e`) or a backslash resolves here exactly as it does
+  // there. Repeated slashes are collapsed first: a leading `//` would otherwise parse as a host.
+  const pathname = new URL(url.replace(/^\/{2,}/, '/'), 'http://mount.invalid').pathname;
+  let decoded = pathname;
   try {
-    decoded = decodeURIComponent(raw);
+    decoded = decodeURIComponent(pathname);
   } catch {
     // A malformed escape is compared as written.
   }

@@ -33,6 +33,7 @@ import {
 } from '@platform/application';
 import { fixedClock } from '@platform/domain';
 import {
+  assertPlainTextOnly,
   authLoginLines,
   authPlainArgument,
   composeSmtpMessage,
@@ -150,6 +151,25 @@ describe('the smtp channel on the wire (TD-039 decisions 6 and 7)', () => {
       .map((c) => c.line.split(' ')[0]);
     expect(plain).toEqual(['EHLO', 'STARTTLS']);
     expect(server.commands.some((c) => c.line.startsWith('AUTH') && c.tls)).toBe(true);
+  });
+
+  it('refuses a non-text/plain part before any connection, and what it sends passes the same read-back', async () => {
+    // The read-back the channel applies to every composed message (decision 6): an HTML part, a
+    // multipart body or a second Content-Type is refused.
+    for (const raw of [
+      'Content-Type: text/html; charset=utf-8\r\n\r\n<b>bold</b>',
+      'Content-Type: multipart/alternative; boundary="b"\r\n\r\n--b\r\n',
+      'Content-Type: text/plain; charset=utf-8\r\nContent-Type: text/html\r\n\r\nx',
+      'Subject: no content type\r\n\r\nx',
+    ]) {
+      expect(() => assertPlainTextOnly(Buffer.from(raw, 'latin1')), raw).toThrow(
+        /text\/plain|Content-Type/,
+      );
+    }
+    const server = await serve();
+    await channel(server).send({ recipient: RECIPIENT, subject: 'Read back', text: 'x' });
+    const received = server.messages[0]?.raw ?? '';
+    expect(() => assertPlainTextOnly(Buffer.from(received, 'latin1'))).not.toThrow();
   });
 
   it('sends over implicit TLS too', async () => {

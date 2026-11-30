@@ -16,7 +16,8 @@
  * organisation (`queries/email-verification-queries.ts`), recorded as the ask's `human_actions` row
  * under one advisory lock, so every API process shares the count. Better Auth's own
  * `POST /api/auth/send-verification-email` is refused at the mount (`auth/plugin.ts`): its
- * session-less branch would mail any unverified address an anonymous caller names.
+ * session-less branch would mail any unverified address an anonymous caller names. And the hook
+ * itself sends only inside this route's `withVerificationAsk`, so no other path reaches a mailbox.
  *
  * Every refusal says what happened, why and what to do next: already verified, no email channel
  * set up (an administrator's step), too many asks (when to try again), the email server refused
@@ -27,7 +28,7 @@ import { apiErrorSchema, emailVerificationRequestedSchema } from '@platform/cont
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { EMAIL_VERIFICATION_EXPIRES_IN_SECONDS } from '../auth/better-auth.js';
+import { EMAIL_VERIFICATION_EXPIRES_IN_SECONDS, withVerificationAsk } from '../auth/better-auth.js';
 import { requireSession } from '../auth/plugin.js';
 import { HttpError } from '../errors.js';
 import { EmailChannelNotConfiguredError, type PlatformEmail } from '../notification-email.js';
@@ -71,10 +72,13 @@ export const emailVerificationCommands = (input: {
 }): EmailVerificationCommands => ({
   configured: input.email.configured,
   send: async ({ headers, email }) => {
-    await input.auth.api.sendVerificationEmail({
-      body: { email, callbackURL: EMAIL_VERIFIED_CALLBACK_PATH },
-      headers,
-    });
+    // The only scope in which Better Auth's hook sends (`withVerificationAsk`).
+    await withVerificationAsk(() =>
+      input.auth.api.sendVerificationEmail({
+        body: { email, callbackURL: EMAIL_VERIFIED_CALLBACK_PATH },
+        headers,
+      }),
+    );
   },
 });
 

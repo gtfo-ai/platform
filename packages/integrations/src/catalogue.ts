@@ -13,15 +13,16 @@
  * `createPipelineProviderRegistry` registers a provider when something in the pipeline constructs
  * it — its docblock's rule, *entries nothing constructs are a set the code is parameterised over and
  * the tests are not*. It held two providers when this was written (git and task management), three
- * from WP-32 (Slack) and all five since WP-89 (Sentry and Loki, for the bug pre-fetch), so today the
- * two lists name the same providers — and they stay two lists, because the question differs. The
+ * from WP-32 (Slack), all five since WP-89 (Sentry and Loki, for the bug pre-fetch) and the `smtp`
+ * notification channel since S-31.2, so today the two lists name the same providers — and they stay
+ * two lists, because the question differs. The
  * registry's is about `create`, which needs a binding's decrypted secrets, an executor and a clock.
  * A read surface calls `create` never and must still be able to name every provider an operator can
  * configure, whether or not a deployment composes it. Two questions, two lists.
  *
  * ## Nothing here is hand-copied
  *
- * Four entries are derived from the provider's own exported registration object. Jira's
+ * Every entry but Jira's is derived from the provider's own exported registration object. Jira's
  * registration is a factory (it captures an executor), so its metadata half is exported separately
  * and the factory spreads it — one definition either way (standing rule 7), and
  * `catalogue.test.ts` reads the provider directories off disk so a sixth provider is missing from

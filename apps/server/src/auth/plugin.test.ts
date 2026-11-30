@@ -161,6 +161,12 @@ describe('isRefusedAuthPath (S-31.2)', () => {
     '/API/Auth/Send-Verification-Email',
     '/api/auth//send-verification-email',
     '/api/auth/send%2Dverification-email',
+    // Dot segments and a backslash, resolved as `toWebRequest`'s `new URL` resolves them.
+    '/api/auth/x/../send-verification-email',
+    '/api/auth/x/%2e%2e/send-verification-email',
+    '/api/auth/./send-verification-email',
+    '/api/auth\\send-verification-email',
+    '//api/auth/send-verification-email',
   ])('refuses %s', (url) => {
     expect(isRefusedAuthPath(url)).toBe(true);
   });

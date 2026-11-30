@@ -848,7 +848,7 @@ app password, Amazon SES, Mailgun and Postmark. Email reaches a person only at a
 `APP_SECRET_KEY`, valid one hour, sent over this channel), so set the channel up before anybody
 verifies; the bootstrap administrator's address counts as verified. Each person may ask for a link
 once a minute and five times a day, and the whole organisation thirty times an hour. Better Auth's
-own `POST /api/auth/send-verification-email` is not served. **Send test** on the email card sends a
+own `POST /api/auth/send-verification-email` is not served, and its hook sends only when a signed-in person asks through *Verify your email*. **Send test** on the email card sends a
 real message to the administrator's own verified address. Every send — the test, a verification
 link — is one row of the audit (`integration_actions`, action `send_notification`), which names its
 purpose and never the message.

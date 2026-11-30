@@ -5,7 +5,10 @@
  * the registry is where "this build knows about GitLab" is written down, and until a loader read
  * the `bindings` table there was nobody to say it to. This is that list.
  *
- * ## Why all five, and why it used to be three
+ * ## Why all five integration providers, and why it used to be three
+ *
+ * (Since S-31.2 a sixth registration sits beside them: the `smtp` personal notification channel,
+ * built by the administrator's *Send test* and the *Verify your email* link — never by a binding.)
  *
  * The pipeline holds a git provider, a task manager, the chat binding the notification band posts
  * through (`PipelineIntegrations`, WP-32) and — since WP-89 — the project's error tracker and log

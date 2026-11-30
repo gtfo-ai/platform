@@ -188,14 +188,20 @@ describe('email verification (S-31.2)', () => {
     expect(verification?.expiresIn).toBe(3600);
     // Never required to sign in: an invitee who has not verified still signs in.
     expect(options.emailAndPassword?.requireEmailVerification).toBeUndefined();
-    await verification?.sendVerificationEmail?.(
-      {
-        user: { email: 'person@example.test' } as never,
-        url: 'http://localhost:8080/api/auth/verify-email?token=FAKE',
-        token: 'FAKE',
-      },
-      undefined,
-    );
+    const call = () =>
+      verification?.sendVerificationEmail?.(
+        {
+          user: { email: 'person@example.test' } as never,
+          url: 'http://localhost:8080/api/auth/verify-email?token=FAKE',
+          token: 'FAKE',
+        },
+        undefined,
+      );
+    // Outside the platform's own ask — Better Auth's session-less branch, a sign-up flow — nothing.
+    await call();
+    expect(sent).toEqual([]);
+    const { withVerificationAsk } = await import('./better-auth.js');
+    await withVerificationAsk(async () => call());
     expect(sent).toEqual([
       {
         email: 'person@example.test',

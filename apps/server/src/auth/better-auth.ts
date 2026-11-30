@@ -27,6 +27,7 @@
  * and not the plugin's own `user` / `admin` defaults.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Algorithm } from '@node-rs/argon2';
 import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@platform/contracts';
@@ -117,6 +118,21 @@ const reportHookFailure = (context: unknown, error: unknown, hook = 'onSessionCr
     (logger.error as (...args: unknown[]) => void)(`${hook} failed`, String(error));
   }
 };
+
+/**
+ * Marks a verification send the platform asked for (S-31.2). Better Auth calls
+ * `sendVerificationEmail` from more than one endpoint — `send-verification-email` with **and
+ * without** a session, and the sign-up and change-email flows — so the hook sends only inside
+ * {@link withVerificationAsk}, which `POST /api/me/email-verification` wraps around its in-process
+ * call after its own checks and rate limit. Anything else that reaches the hook — a path spelling
+ * the mount did not refuse, a flow a later version adds — sends nothing, and the endpoint answers as
+ * it would for an address it does not know.
+ */
+const verificationAsk = new AsyncLocalStorage<true>();
+
+/** Runs `run` as a verification send the platform asked for; the hook sends nothing outside one. */
+export const withVerificationAsk = <T>(run: () => Promise<T>): Promise<T> =>
+  verificationAsk.run(true, run);
 
 /** The *Verify your email* link's lifetime, in seconds (Better Auth's `emailVerification.expiresIn`). */
 export const EMAIL_VERIFICATION_EXPIRES_IN_SECONDS = 60 * 60;
@@ -316,7 +332,12 @@ export const authOptions = (options: CreateAuthOptions): BetterAuthOptions => {
             }: {
               user: { email: string };
               url: string;
-            }) => options.sendVerificationEmail?.({ email: user.email, url }),
+            }) => {
+              if (verificationAsk.getStore() !== true) {
+                return;
+              }
+              await options.sendVerificationEmail?.({ email: user.email, url });
+            },
             sendOnSignUp: false,
             sendOnSignIn: false,
             autoSignInAfterVerification: false,
