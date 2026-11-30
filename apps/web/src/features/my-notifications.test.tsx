@@ -41,6 +41,7 @@ interface World {
   tests: number;
   quiet: NotificationQuietHoursResponse;
   quietPuts: unknown[];
+  refuseQuiet: boolean;
 }
 
 const NO_QUIET: NotificationQuietHoursResponse = {
@@ -114,6 +115,17 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise
       quiet_hours: NotificationQuietHoursResponse['quiet_hours'];
     };
     world.quietPuts.push(body);
+    if (world.refuseQuiet) {
+      return json(
+        {
+          error: {
+            code: 'invalid_time_zone',
+            message: 'the time zone is not one this server knows',
+          },
+        },
+        400,
+      );
+    }
     world.quiet = { ...world.quiet, quiet_hours: body.quiet_hours };
     return json(world.quiet);
   }
@@ -134,7 +146,14 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  world = { view: viewOf(), puts: [], tests: 0, quiet: NO_QUIET, quietPuts: [] };
+  world = {
+    view: viewOf(),
+    puts: [],
+    tests: 0,
+    quiet: NO_QUIET,
+    quietPuts: [],
+    refuseQuiet: false,
+  };
   setClock('24h');
   window.history.pushState({}, '', '/settings/my-notifications');
 });
@@ -299,5 +318,32 @@ describe('Settings → Your notifications → Quiet hours (S-31.6)', () => {
       expect(world.quietPuts).toHaveLength(2);
     });
     expect(world.quietPuts[1]).toEqual({ quiet_hours: null });
+  });
+  it('sends an empty zone as null — the organisation’s', async () => {
+    const { user, section } = await openQuiet();
+    await user.click(within(section).getByRole('button', { name: QUIET_HOURS_WORDS.save }));
+    await waitFor(() => {
+      expect(world.quietPuts).toEqual([
+        { quiet_hours: { starts_at: '22:00', ends_at: '07:00', time_zone: null } },
+      ]);
+    });
+  });
+
+  it('says why a save was refused, and keeps what was typed', async () => {
+    world.refuseQuiet = true;
+    const { user, section } = await openQuiet();
+    await user.type(within(section).getByLabelText(QUIET_HOURS_WORDS.zone), 'Mars/Olympus');
+    await user.click(within(section).getByRole('button', { name: QUIET_HOURS_WORDS.save }));
+    expect(await within(section).findByText(QUIET_HOURS_WORDS.saveFailed)).toBeTruthy();
+    // The code's sentence arrives with its lazy table.
+    await waitFor(() => {
+      expect(section.textContent).toContain('That time zone is not one the server knows');
+    });
+    expect((within(section).getByLabelText(QUIET_HOURS_WORDS.zone) as HTMLInputElement).value).toBe(
+      'Mars/Olympus',
+    );
+    expect(section.querySelector('[data-quiet-window]')?.getAttribute('data-quiet-window')).toBe(
+      'none',
+    );
   });
 });

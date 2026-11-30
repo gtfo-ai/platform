@@ -111,9 +111,9 @@ export const createPostgresPersonalNotificationStore = (): PersonalNotificationS
     }
     const { rows } = await sqlOf(tx).query<{ id: string }>(
       `insert into personal_notifications
-         (id, user_id, channel_id, task_id, class, cause_key, created_at)
+         (id, user_id, channel_id, task_id, class, cause_key, created_at, held_until)
        select * from unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::uuid[], $5::text[], $6::text[],
-                            $7::timestamptz[])
+                            $7::timestamptz[], $8::timestamptz[])
        on conflict (user_id, channel_id, cause_key, class) do nothing
        returning id`,
       [

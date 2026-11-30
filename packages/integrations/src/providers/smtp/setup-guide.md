@@ -77,6 +77,17 @@ password is sent. There is no setting to turn either check off.
    verified domain.
 3. Add `smtp.postmarkapp.com` to `APP_INTEGRATION_HOSTS`.
 
+## SendGrid
+
+1. In SendGrid, open **Settings → API Keys** and create a key with at least **Mail Send**
+   permission. It is shown only once.
+2. Fill in: `host` `smtp.sendgrid.net`, `port` `587` with `tls` `starttls` (or `465` with
+   `implicit`), `username` the literal word `apikey` (not the key), `password` the API key.
+3. `from_address` must be a sender SendGrid has verified: a **Single Sender** you verified, or an
+   address on a domain you authenticated under **Settings → Sender Authentication**. SendGrid
+   refuses mail from any other address. It is a real address, so it is never `apikey`.
+4. Add `smtp.sendgrid.net` to `APP_INTEGRATION_HOSTS`.
+
 ## Send test
 
 **Send test** on the channel's card emails **you**, the administrator, at your own address — so
@@ -101,4 +112,8 @@ into a link; the platform never makes one there.
 - Mailgun: <https://documentation.mailgun.com/docs/mailgun/user-manual/sending-messages/send-smtp>
   (retrieved 2026-11-30).
 - Postmark: <https://postmarkapp.com/developer/user-guide/send-email-with-smtp> (retrieved
+  2026-11-30).
+- SendGrid SMTP: <https://www.twilio.com/docs/sendgrid/for-developers/sending-email/integrating-with-the-smtp-api>
+  (retrieved 2026-11-30); sender identity:
+  <https://www.twilio.com/docs/sendgrid/for-developers/sending-email/sender-identity> (retrieved
   2026-11-30).

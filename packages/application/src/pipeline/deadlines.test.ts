@@ -24,7 +24,7 @@ import { describe, expect, it } from 'vitest';
 import { exactSecretRedactor } from '../integrations/redaction.js';
 import { sendPersonalMessage } from '../notify/personal-channel.js';
 import { personalNotifyHandler } from '../notify/personal-decide.js';
-import { runPersonalNotification } from '../notify/personal-duty.js';
+import { HELD_CLOCK_TOLERANCE_MS, runPersonalNotification } from '../notify/personal-duty.js';
 import { IMMEDIATE_UNDELIVERED_AFTER_MS } from '../notify/undelivered.js';
 import type { CommentRef, TicketRefInput } from '../ports/integrations/task-management.js';
 import { type EnqueueRequest, JOB_QUEUES, type JobData, type JobHandler } from '../ports/jobs.js';
@@ -2913,11 +2913,14 @@ describe('personal notifications to the task’s owner (S-31.5)', () => {
     await runPersonalNotification(dutyOptions(harness), data, {});
     expect(harness.personal.store.rows[0]?.status).toBe('pending');
     expect(harness.personal.channels.delivered).toHaveLength(0);
-    // At its moment it is sent (no drain in between, so the question is still open).
-    moveTo(harness, MONDAY_1559);
+    // At its moment it is sent (no drain in between, so the question is still open). Ten seconds
+    // early is still held; within HELD_CLOCK_TOLERANCE_MS of it (the database's clock started the
+    // job, the process reads its own) it is the wake-up that was due, and sends.
+    moveTo(harness, '2026-06-08T15:59:50.000Z');
     await runPersonalNotification(dutyOptions(harness), data, {});
     expect(harness.personal.store.rows[0]?.status).toBe('pending');
-    moveTo(harness, MONDAY_1600);
+    expect(Date.parse(MONDAY_1600) - Date.parse(MONDAY_1559)).toBeLessThan(HELD_CLOCK_TOLERANCE_MS);
+    moveTo(harness, MONDAY_1559);
     await runPersonalNotification(dutyOptions(harness), data, {});
     expect(harness.personal.store.rows[0]?.status).toBe('delivered');
   });
@@ -3100,6 +3103,38 @@ describe('personal notifications to the task’s owner (S-31.5)', () => {
     await harness.drain();
     expect(harness.personal.store.rows[0]?.status).toBe('delivered');
     expect(harness.personal.channels.delivered).toHaveLength(1);
+  });
+
+  it('holds a reminder the timer decides inside the owner’s window, and sends it at the end', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    harness.personal.store.setQuietHours(OWNER, {
+      startsAt: '11:00',
+      endsAt: '13:00',
+      timeZone: null,
+    });
+    const before = personalJobs(harness).length;
+    // The reminder's timer fires at Monday 12:00 through `remindWaitingAggregate`.
+    moveTo(harness, MONDAY_1200);
+    await harness.drain();
+    const reminderRows = () =>
+      harness.personal.store.rows.filter((row) => row.notificationClass === 'reminder');
+    expect(reminderRows()).toHaveLength(1);
+    expect(reminderRows()[0]).toMatchObject({
+      status: 'pending',
+      heldUntil: '2026-06-08T13:00:00.000Z',
+    });
+    const reminderJobs = personalJobs(harness)
+      .slice(before)
+      .filter((job) => (job.data as { reminder_of?: string }).reminder_of !== undefined);
+    expect(
+      reminderJobs.map((job) => job.startAfter?.toISOString()),
+      'the reminder’s wake-up starts at the window’s end, not at once',
+    ).toEqual(['2026-06-08T13:00:00.000Z']);
+    moveTo(harness, '2026-06-08T13:00:00.000Z');
+    await harness.drain();
+    expect(reminderRows()[0]?.status).toBe('delivered');
   });
 
   it('reads a window with no zone of its own in the organisation’s', async () => {

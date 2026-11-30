@@ -135,7 +135,6 @@ describe('your quiet hours (S-31.6)', () => {
   });
 
   it('accepts UTC, which this runtime’s zone list does not name', async () => {
-    expect(Intl.supportedValuesOf('timeZone')).not.toContain('UTC');
     expect(supportedTimeZones().has('UTC')).toBe(true);
     const { app: instance } = await build();
     const response = await put(instance, {

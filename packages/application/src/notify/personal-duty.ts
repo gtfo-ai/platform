@@ -91,6 +91,12 @@ import { renderPersonalNotification } from './personal-render.js';
 import { heldUntilForStoredWindow } from './quiet-hours.js';
 import { isStillWaiting } from './waiting.js';
 
+/**
+ * How far before its `held_until` a wake-up is still the one that was due (S-31.6): pg-boss fires a
+ * `startAfter` job by the database's clock, and the duty reads the process's.
+ */
+export const HELD_CLOCK_TOLERANCE_MS = 5_000;
+
 export interface PersonalDutyOptions {
   readonly unitOfWork: UnitOfWork;
   readonly store: PipelineStore;
@@ -235,7 +241,15 @@ export const runPersonalNotification = async (
     logger.debug({ notification_id: id }, 'notify_personal: the row is gone or already ended');
     return;
   }
-  const now = options.clock.now() as IsoDateTime;
+  const clockNow = options.clock.now() as IsoDateTime;
+  // pg-boss starts a held job by the database's clock and this reads the process's: a wake-up a
+  // few seconds "early" is the job that was due, read as of its moment — never left to recovery.
+  const now =
+    row.heldUntil !== null &&
+    isBefore(clockNow, row.heldUntil) &&
+    Date.parse(row.heldUntil) - Date.parse(clockNow) <= HELD_CLOCK_TOLERANCE_MS
+      ? row.heldUntil
+      : clockNow;
   if (row.heldUntil !== null && isBefore(now, row.heldUntil)) {
     logger.debug(
       { notification_id: id, held_until: row.heldUntil },
