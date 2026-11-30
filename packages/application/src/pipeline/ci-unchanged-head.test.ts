@@ -22,7 +22,7 @@ import {
   unchangedHeadBrief,
   unchangedHeadEscalation,
 } from './ci-unchanged-head.js';
-import { handBackTaskCommand } from './commands.js';
+import { handBackTaskCommand, retryStageCommand } from './commands.js';
 import type { PreviousCiAttempt } from './store.js';
 
 const PROJECT = '00000000-0000-4000-8000-0000000032a1';
@@ -301,7 +301,7 @@ describe('a CI failure on a head the Developer did not change (TD-040)', () => {
     expect(brief).toContain(
       're-run the pipeline in GitLab, or push a fix, before you retry the CI gate.',
     );
-    expect(brief).toContain(`The Developer's summary of attempt 2`);
+    expect(brief).toContain('The summary attempt 2 of implementation stored');
     expect(brief).toContain(NOTES_SUMMARY);
     // The row carries the signature it was compared on, and the escalation's reason.
     const parked = harness.store.stageRows.find(
@@ -353,6 +353,38 @@ describe('a CI failure on a head the Developer did not change (TD-040)', () => {
     expect(escalations(harness).map((entry) => entry.payload.reason)).not.toContain(
       UNCHANGED_HEAD_REASON,
     );
+  });
+
+  it('does not fire for a person’s retry of the gate with no Implementation in between: the gate returns', async () => {
+    // A bound of 0 parks the first red at the gate through the loop, its row a return to
+    // implementation — and nothing runs Implementation before the person's retry.
+    const harness = harnessWith(() => pipelineOf(['test:unit']), {
+      settings: { config: { pipeline: { limits: { ci_fix_iterations: 0 } } } },
+    });
+    await harness.publish([ticketMatched()]);
+    expect(taskOf(harness).task.state).toBe('needs_human');
+    expect(taskOf(harness).task.currentStage).toBe('ci_gate');
+    expect(ciRows(harness)).toEqual([[1, 'returned', null]]);
+
+    await retryStageCommand(harness.humanCommands, {
+      taskId: taskOf(harness).task.id,
+      userId: USER,
+      stage: 'ci_gate' as Slug,
+    });
+    await harness.drain();
+
+    // The retry re-read the same failed pipeline and returned, which the spent bound parked again.
+    expect(ciRows(harness)).toEqual([
+      [1, 'returned', null],
+      [2, 'returned', null],
+    ]);
+    expect(implementationRuns(harness)).toBe(1);
+    const reasons = escalations(harness).map((entry) => entry.payload.reason);
+    expect(reasons).toHaveLength(2);
+    expect(reasons).not.toContain(UNCHANGED_HEAD_REASON);
+    expect(
+      reasons.every((reason) => reason.startsWith('ci_fix iteration limit of 0 reached')),
+    ).toBe(true);
   });
 
   it('does not fire for a person’s hand-back at the gate with no completed Implementation in between: the gate returns', async () => {
@@ -428,7 +460,7 @@ describe('a CI failure on a head the Developer did not change (TD-040)', () => {
       UNCHANGED_HEAD_REASON,
     ]);
     expect(escalations(harness)[1]?.payload.blocker_brief).toContain(
-      `The Developer's summary of attempt 3`,
+      'The summary attempt 3 of implementation stored',
     );
   });
 });
@@ -447,7 +479,7 @@ describe('unchangedHeadEscalation (TD-040 decisions 1 and 5)', () => {
     expect(unchangedHeadEscalation(previous(), SIGNATURE)).toEqual({
       kind: 'escalate',
       reason: UNCHANGED_HEAD_REASON,
-      blockerBrief: unchangedHeadBrief('bbbbbbbb', 'test:unit', {
+      blockerBrief: unchangedHeadBrief('bbbbbbbb', 'test:unit', 'implementation', {
         attempt: 2,
         notesSummary: 'nothing to push',
       }),
@@ -477,12 +509,18 @@ describe('unchangedHeadEscalation (TD-040 decisions 1 and 5)', () => {
 
   it('quotes a summary of exactly the bound whole, and cuts a longer one with the cut announced', () => {
     const exact = 'x'.repeat(UNCHANGED_HEAD_SUMMARY_CHARS);
-    const whole = unchangedHeadBrief('bbbbbbbb', 'test:unit', { attempt: 2, notesSummary: exact });
+    const whole = unchangedHeadBrief('bbbbbbbb', 'test:unit', 'implementation', {
+      attempt: 2,
+      notesSummary: exact,
+    });
     expect(whole.endsWith(`\n${exact}`)).toBe(true);
     expect(whole).not.toContain('The platform cut this summary');
 
     const long = `${'y'.repeat(UNCHANGED_HEAD_SUMMARY_CHARS)}TAIL-NOT-QUOTED`;
-    const cut = unchangedHeadBrief('bbbbbbbb', 'test:unit', { attempt: 2, notesSummary: long });
+    const cut = unchangedHeadBrief('bbbbbbbb', 'test:unit', 'implementation', {
+      attempt: 2,
+      notesSummary: long,
+    });
     expect(cut).toContain(`\n${'y'.repeat(UNCHANGED_HEAD_SUMMARY_CHARS)}\n`);
     expect(cut).not.toContain('TAIL-NOT-QUOTED');
     expect(cut).toContain(
@@ -492,10 +530,13 @@ describe('unchangedHeadEscalation (TD-040 decisions 1 and 5)', () => {
 
   it('says so when the Developer’s attempt left no notes', () => {
     for (const notesSummary of [null, '   ']) {
-      const brief = unchangedHeadBrief('bbbbbbbb', 'test:unit', { attempt: 2, notesSummary });
+      const brief = unchangedHeadBrief('bbbbbbbb', 'test:unit', 'implementation', {
+        attempt: 2,
+        notesSummary,
+      });
       expect(brief).toContain('CI failed on bbbbbbbb with the same jobs as before (test:unit)');
       expect(
-        brief.endsWith("The Developer's attempt 2 left no implementation notes to quote."),
+        brief.endsWith('Attempt 2 of implementation left no implementation notes to quote.'),
       ).toBe(true);
     }
   });

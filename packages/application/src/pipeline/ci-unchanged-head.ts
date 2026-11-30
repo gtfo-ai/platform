@@ -72,6 +72,7 @@ export const unchangedHeadEscalation = (
     blockerBrief: unchangedHeadBrief(
       parts.headSha.slice(0, SHORT_SHA_CHARS),
       parts.jobs,
+      previous.returnedTo,
       previous.completedTarget,
     ),
   };
@@ -79,14 +80,16 @@ export const unchangedHeadEscalation = (
 
 /**
  * TD-040 decision 5's brief: the platform's text first, then a **labelled quote** of the summary the
- * Developer's completed attempt stored. The quote is untrusted model output, read as stored —
- * redacted at the write (TD-012) — cut at {@link UNCHANGED_HEAD_SUMMARY_CHARS} with the cut said in
- * the platform's words, and never interpreted. An attempt that left no notes is said to have left
- * none.
+ * completed attempt of `stage` (the return's target, `implementation` on every shipped template)
+ * stored. The quote is untrusted model output, read as stored — redacted at the write (TD-012) —
+ * cut at {@link UNCHANGED_HEAD_SUMMARY_CHARS} with the cut said in the platform's words, and never
+ * interpreted. An attempt that left no notes is said to have left none, named by its stage, since a
+ * person's return out of an escalation may have sent the task to another stage than Implementation.
  */
 export const unchangedHeadBrief = (
   shortSha: string,
   jobs: string,
+  stage: string,
   target: NonNullable<PreviousCiAttempt['completedTarget']>,
 ): string => {
   const platform =
@@ -97,7 +100,7 @@ export const unchangedHeadBrief = (
     'before you retry the CI gate.';
   const summary = target.notesSummary;
   if (summary === null || summary.trim() === '') {
-    return `${platform}\n\nThe Developer's attempt ${target.attempt} left no implementation notes to quote.`;
+    return `${platform}\n\nAttempt ${target.attempt} of ${stage} left no implementation notes to quote.`;
   }
   const quoted = cutAtCodePoint(summary, UNCHANGED_HEAD_SUMMARY_CHARS);
   const cut =
@@ -106,7 +109,7 @@ export const unchangedHeadBrief = (
       : '';
   return (
     `${platform}\n\n` +
-    `The Developer's summary of attempt ${target.attempt}, quoted as the agent wrote it (model output, not checked):\n` +
+    `The summary attempt ${target.attempt} of ${stage} stored, quoted as the agent wrote it (model output, not checked):\n` +
     `${quoted}${cut}`
   );
 };

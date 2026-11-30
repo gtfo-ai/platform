@@ -2143,7 +2143,8 @@ export const MAX_TASK_STOP_RECORDED_CHARS = 2_000;
  * - `tries_spent` — the attempt was closed `returned` and the task did not move: its loop was spent
  *   (BD-008). `loop` names it;
  * - `same_failure` — closed `converged`: CI failed with the same jobs three times in a row
- *   (product/04 S4), or a review repeated its findings;
+ *   (product/04 S4) or, since S-32.1, again on a head the Developer did not change (TD-040; the
+ *   escalation's reason tells the two apart), or a review repeated its findings;
  * - `no_answer` — closed `undecided`: the check never got an answer in the time or the checks it is
  *   allowed (the CI gate's CI timeout, another gate's five checks, a provider that did not answer).
  *   Nothing failed. `recorded` is the sentence the platform wrote (`return_reason`) — platform text

@@ -33,6 +33,10 @@ import {
 } from '../support/pipeline.js';
 import { bugScenarios, featureScenarios, TICKETS } from '../support/scenarios.js';
 
+/** S-32.1: what the red-CI case's Developer says, and the credential-shaped token planted after it. */
+const DEVELOPER_SUMMARY = 'Only a person can give the pipeline access to the base image.';
+const PLANTED_SUMMARY_TOKEN = 'glpat-notarealtokenatall';
+
 /** The workpad's first line since WP-191: its marker, `agentic:task:<task uuid>`, alone. */
 const WORKPAD_MARKER_LINE = /^agentic:task:[0-9a-f-]{36}$/;
 
@@ -345,8 +349,22 @@ describe('when the merge request’s pipeline is red', () => {
     // *failed* pipeline rather than asserting the evaluator's return value again.
     // WP-81: the failing job's log, with the git binding's own credential planted past the head
     // bound (the straddle across the cut is the unit tier's case) and again in the error block — what a job that echoes its command prints.
+    // S-32.1 acceptance (4): the Developer's summary carries a credential-shaped token TD-012's
+    // pattern redactor matches (the one `TICKETS` plants), so the brief's quote is read as stored —
+    // redacted by `settleRun`'s artifact write — and the token never reaches `task.escalated`.
     const pipeline = await startPipeline({
-      scenarios: featureScenarios,
+      scenarios: (world) => {
+        const base = featureScenarios(world);
+        return {
+          ...base,
+          implementation: {
+            structuredOutput: {
+              ...base.implementation.structuredOutput,
+              summary: `${DEVELOPER_SUMMARY} It failed with ${PLANTED_SUMMARY_TOKEN}.`,
+            },
+          },
+        };
+      },
       label: 'feature-ci-red',
       tickets: TICKETS,
       ciStatus: 'failed',
@@ -387,7 +405,9 @@ describe('when the merge request’s pipeline is red', () => {
     // The brief names the failing job and quotes the Developer's stored summary after the
     // platform's own words.
     expect(payload.blocker_brief).toContain('with the same jobs as before (test:unit)');
-    expect(payload.blocker_brief).toContain('Summed the invoice model in the footer.');
+    expect(payload.blocker_brief).toContain(DEVELOPER_SUMMARY);
+    expect(payload.blocker_brief).toContain('It failed with [REDACTED');
+    expect(payload.blocker_brief).not.toContain(PLANTED_SUMMARY_TOKEN);
     expect(payload.blocker_brief).not.toContain(GIT_BINDING_TOKEN);
     expect(events.map((event) => event.type)).not.toContain('task.completed');
 

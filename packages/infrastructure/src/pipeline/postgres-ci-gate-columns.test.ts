@@ -205,3 +205,70 @@ describe('ci_manual_started (S-28.7, migration 0112)', () => {
     expect(await store().tasks.ciManualStartedOf(none.tx, TASK, 'ci_gate', 2)).toBeNull();
   });
 });
+
+/**
+ * TD-040 (S-32.1): the narrow read of attempt `n − 1` — what the adapter asks and how it maps the
+ * row. The window itself runs against PostgreSQL 18 in the pipeline-store contract suite.
+ */
+describe('previousCiAttempt (TD-040, S-32.1)', () => {
+  const SIGNATURE = `ci:failed:test:unit@${'b'.repeat(40)}`;
+
+  it('asks for attempt n − 1 of the stage, and answers null when there is none', async () => {
+    const none = recording([]);
+    expect(await store().tasks.previousCiAttempt(none.tx, TASK, 'ci_gate', 2)).toBeNull();
+    expect(none.calls[0]?.values).toEqual([TASK, 'ci_gate', 2]);
+    expect(none.calls[0]?.text).toContain('p.attempt = $3 - 1');
+    expect(none.calls[0]?.text).toContain("a.type = 'ImplementationNotes'");
+  });
+
+  it('maps a return whose target completed in between, with its notes, and one with none', async () => {
+    const returned = recording([
+      {
+        attempt: 1,
+        signature: SIGNATURE,
+        state: 'returned',
+        returned_to: 'implementation',
+        target_attempt: 2,
+        notes_summary: 'nothing to push',
+      },
+    ]);
+    expect(await store().tasks.previousCiAttempt(returned.tx, TASK, 'ci_gate', 2)).toEqual({
+      attempt: 1,
+      signature: SIGNATURE,
+      state: 'returned',
+      returnedTo: 'implementation',
+      completedTarget: { attempt: 2, notesSummary: 'nothing to push' },
+    });
+    const parked = recording([
+      {
+        attempt: 2,
+        signature: SIGNATURE,
+        state: 'failed',
+        returned_to: null,
+        target_attempt: null,
+        notes_summary: null,
+      },
+    ]);
+    expect(await store().tasks.previousCiAttempt(parked.tx, TASK, 'ci_gate', 3)).toEqual({
+      attempt: 2,
+      signature: SIGNATURE,
+      state: 'failed',
+      returnedTo: null,
+      completedTarget: null,
+    });
+  });
+
+  it('refuses a stored state outside the vocabulary', async () => {
+    const corrupt = recording([
+      {
+        attempt: 1,
+        signature: SIGNATURE,
+        state: 'done',
+        returned_to: null,
+        target_attempt: null,
+        notes_summary: null,
+      },
+    ]);
+    await expect(store().tasks.previousCiAttempt(corrupt.tx, TASK, 'ci_gate', 2)).rejects.toThrow();
+  });
+});
