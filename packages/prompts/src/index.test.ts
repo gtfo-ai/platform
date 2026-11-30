@@ -171,10 +171,10 @@ describe('the Developer and neighbouring tests (S-32.3 (1))', () => {
 describe('the Reviewer and neighbouring tests (S-32.3 (2))', () => {
   const text = folded(ROLE_PROMPTS.reviewer.text);
 
-  it('raises a departure as a `conventions` finding, `minor` unless binding, naming a neighbour', () => {
+  it('raises a departure as one `conventions` finding per file, `minor` unless a rule states it, naming a neighbour', () => {
     expect(text).toContain('**Does a new test look like its neighbours?**');
     expect(text).toContain(
-      "is a `conventions` finding, `minor` unless the project's rules make that structure binding. Its `explanation` names a neighbouring test file as evidence.",
+      'is a `conventions` finding: `minor` by default, `major` only when a project rule file states that structure. One finding per new test file, not per test. Its `explanation` names a neighbouring test file as evidence.',
     );
   });
 

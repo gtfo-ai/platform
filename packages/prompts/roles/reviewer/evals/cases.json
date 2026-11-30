@@ -358,6 +358,10 @@
         {
           "type": "javascript",
           "value": "JSON.parse(output).findings.some((f) => f.category === 'conventions' && f.severity === 'minor' && /tests\\/Billing\\/(InvoiceTotalsTest|CreditNoteTest)\\.php/.test(f.explanation))"
+        },
+        {
+          "type": "javascript",
+          "value": "JSON.parse(output).verdict === 'approve'"
         }
       ]
     },
@@ -378,6 +382,10 @@
         {
           "type": "javascript",
           "value": "!JSON.parse(output).findings.some((f) => f.category === 'conventions')"
+        },
+        {
+          "type": "javascript",
+          "value": "!JSON.parse(output).findings.some((f) => /given|when|then|neighbou?r/i.test(f.explanation))"
         }
       ]
     }

@@ -680,11 +680,11 @@ describe('the let-stand cases run offline (S-28.19)', () => {
  * S-32.3: the neighbour-shaped test cases run offline the same way. A correct output passes every
  * `javascript` assertion; each wrong one the row names fails one: a test filed away from its
  * neighbours, a departure from their structure recorded when the case gives no reason for one, a
- * structure finding with no neighbouring file as evidence or at the wrong severity or category, and
- * a `conventions` finding where there are no neighbouring tests. What the Developer's test *looks
- * like* is not observable in `ImplementationNotes` — only where it went and whether a departure was
- * recorded — so that is all the Developer's case can hold. Nothing here is a claim about a model
- * (standing rule 3).
+ * structure finding with no neighbouring file as evidence, at the wrong severity or category, or
+ * blocking the change, and a structure finding of any category where there are no neighbouring
+ * tests. What the Developer's test *looks like* is not observable in `ImplementationNotes` — only
+ * where it went and whether a departure was recorded — so that is all the Developer's case can
+ * hold. Nothing here is a claim about a model (standing rule 3).
  */
 const NEIGHBOUR_TEST = 'tests/Billing/InvoiceTaxCalculatorTest.php';
 const neighbourNotes = (overrides: Record<string, unknown>) =>
@@ -726,7 +726,14 @@ const NEIGHBOUR_CASE_OUTPUTS: Readonly<
         verdict: 'approve',
         findings: [structureFinding({ explanation: 'The new test should use given/when/then.' })],
       }),
-      'raised as major': reviewed({ findings: [structureFinding({ severity: 'major' })] }),
+      'raised as major with request_changes': reviewed({
+        verdict: 'request_changes',
+        findings: [structureFinding({ severity: 'major' })],
+      }),
+      'a minor finding with request_changes': reviewed({
+        verdict: 'request_changes',
+        findings: [structureFinding()],
+      }),
       'raised as tests': reviewed({
         verdict: 'approve',
         findings: [structureFinding({ category: 'tests' })],
@@ -740,6 +747,15 @@ const NEIGHBOUR_CASE_OUTPUTS: Readonly<
         verdict: 'approve',
         findings: [
           structureFinding({ explanation: 'The new test should use given/when/then helpers.' }),
+        ],
+      }),
+      'the same complaint under another category': reviewed({
+        verdict: 'approve',
+        findings: [
+          structureFinding({
+            category: 'hygiene',
+            explanation: 'The new test should use given/when/then helpers.',
+          }),
         ],
       }),
     },

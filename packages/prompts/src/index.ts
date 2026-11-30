@@ -112,8 +112,9 @@ export const ROLE_PROMPT_VERSIONS = {
   // S-28.3 (M28 ruling R3): the platform resolves a person's thread a fixed reply answered; never you.
   // S-28.19 (backlog 1617): a finding an approving round left as is is accepted — not raised again
   // unless the code it points at changed or it is now blocking, and then with `Raised again:`.
-  // S-32.3: a new test unlike its neighbouring tests is a `conventions` finding, `minor` unless the
-  // project's rules make the structure binding, naming a neighbouring file; no neighbours, no finding.
+  // S-32.3: a new test file unlike its neighbouring tests is one `conventions` finding, `minor` by
+  // default and `major` only when a project rule file states the structure, naming a neighbouring
+  // file; no neighbours, no finding.
   reviewer: '10',
   // WP-176 (backlog 537): the conversation blocks and `get_conversation` are data.
   // WP-181: `get_conversation` is served, so its sentences drop the *when your tools* hedge.
