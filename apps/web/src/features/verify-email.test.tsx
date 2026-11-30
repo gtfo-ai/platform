@@ -71,7 +71,8 @@ describe('Settings → Session → Verify your email', () => {
     const { user, region } = await openSessionPage();
     expect(within(region).getByText(WORDS.unverified)).toBeTruthy();
     expect(within(region).getByText(WORDS.unverifiedBody)).toBeTruthy();
-    expect(within(region).getByText(ADDRESS)).toBeTruthy();
+    // The address is the Session card's (above), not repeated here.
+    expect(within(region).queryByText(ADDRESS)).toBeNull();
     expect(world.asks).toBe(0);
     await user.click(within(region).getByRole('button', { name: WORDS.send }));
     expect(await within(region).findByText(WORDS.sent(ADDRESS))).toBeTruthy();

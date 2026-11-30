@@ -211,6 +211,7 @@ describe('emailVerificationCommands — the production composition', () => {
       { body: { email: ADDRESS, callbackURL: EMAIL_VERIFIED_CALLBACK_PATH }, headers },
     ]);
     expect(EMAIL_VERIFIED_CALLBACK_PATH.startsWith('/')).toBe(true);
-    expect(EMAIL_VERIFIED_CALLBACK_PATH.startsWith('//')).toBe(false);
+    // Relative to this origin: a second slash would make it protocol-relative (another host).
+    expect(EMAIL_VERIFIED_CALLBACK_PATH.charAt(1)).not.toBe('/');
   });
 });

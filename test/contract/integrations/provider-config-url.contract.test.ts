@@ -14,8 +14,10 @@ import {
   gitlabConfigSchema,
   jiraCloudConfigSchema,
   lokiConfigSchema,
+  NOT_HTTP_PROVIDERS,
   sentryConfigSchema,
   slackConfigSchema,
+  smtpConfigSchema,
 } from '@platform/integrations';
 import { describe, expect, it } from 'vitest';
 import {
@@ -77,7 +79,32 @@ const CASES: Readonly<Record<string, ConfigUrlCase>> = {
 
 describe('provider config URLs', () => {
   it('has a case for every provider directory on disk, and no case for a directory that is gone', () => {
-    expect(Object.keys(CASES).sort()).toEqual([...PROVIDER_DIRECTORIES]);
+    // TD-039 decision 7: a provider that makes no HTTP request has no config URL — `smtp` names a
+    // bare host (`not-http.ts`, closed to `smtp` alone).
+    expect(Object.keys(CASES).sort()).toEqual(
+      PROVIDER_DIRECTORIES.filter((provider) => !NOT_HTTP_PROVIDERS.has(provider)),
+    );
+  });
+
+  it('holds smtp to a bare host instead: no scheme, no URL, no port is accepted', () => {
+    expect([...NOT_HTTP_PROVIDERS.keys()]).toEqual(['smtp']);
+    const valid = {
+      host: 'smtp.example.test',
+      port: 587,
+      tls: 'starttls',
+      username: 'agentic@example.test',
+      from_address: 'agentic@example.test',
+      password: 'FAKE-smtp-password-0123456789',
+    };
+    expect(smtpConfigSchema.safeParse(valid).success).toBe(true);
+    for (const host of [
+      'https://smtp.example.test',
+      'javascript:alert(1)',
+      'smtp.example.test:25',
+      'user@smtp.example.test',
+    ]) {
+      expect(smtpConfigSchema.safeParse({ ...valid, host }).success, host).toBe(false);
+    }
   });
 
   it('finds provider directories at all, so an empty scope cannot pass', () => {
@@ -85,7 +112,7 @@ describe('provider config URLs', () => {
     expect(PROVIDER_DIRECTORIES.length).toBeGreaterThanOrEqual(5);
   });
 
-  for (const provider of PROVIDER_DIRECTORIES) {
+  for (const provider of PROVIDER_DIRECTORIES.filter((p) => !NOT_HTTP_PROVIDERS.has(p))) {
     describe(provider, () => {
       const testCase = CASES[provider];
       if (testCase === undefined) {

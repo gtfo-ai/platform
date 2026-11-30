@@ -56,10 +56,8 @@ export const VerifyEmail = (): ReactElement | null => {
     <section aria-label={VERIFY_EMAIL_WORDS.title}>
       <Card className="flex flex-col gap-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
+          {/* The address itself is the Session card's, just above: one place, read once. */}
           <span className="font-semibold">{VERIFY_EMAIL_WORDS.title}</span>
-          <span className="text-fg-muted">
-            <UntrustedText value={user.email} />
-          </span>
           <Badge tone={verified ? 'success' : 'warning'}>
             {verified ? VERIFY_EMAIL_WORDS.verified : VERIFY_EMAIL_WORDS.unverified}
           </Badge>

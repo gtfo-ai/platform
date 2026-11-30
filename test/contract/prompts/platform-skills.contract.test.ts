@@ -110,6 +110,8 @@ const TOOLING: Readonly<Record<string, AgentTooling | null>> = {
   loki: LOKI_AGENT_TOOLING,
   sentry: SENTRY_AGENT_TOOLING,
   slack: slackAgentTooling,
+  // S-31.2: a notification channel is never handed to an agent (TD-039 decision 2).
+  smtp: null,
 };
 
 describe('the platform skills, the role table and the provider refs', () => {
