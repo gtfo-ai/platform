@@ -192,7 +192,8 @@ describe('this repository', () => {
     // The monthly partitions are made at run time and never reach the parse.
     expect([...result.tables.keys()].filter((name) => /_\d{4}_\d{2}$/.test(name))).toEqual([]);
     expect(Object.keys(UNDOCUMENTED_TABLES)).toEqual([]);
-    expect(Object.keys(SPECIFIED_NOT_CREATED)).toEqual(['feedback']);
+    // Empty since S-32.2: migration 0126 created `feedback`, the last entry (TD-041).
+    expect(Object.keys(SPECIFIED_NOT_CREATED)).toEqual([]);
   }, 15_000);
 
   it('prints one PASS line and exits 0', () => {

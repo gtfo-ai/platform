@@ -91,7 +91,8 @@ describe('Drizzle schema', () => {
     // TD-022's 2026-11-26 amendment (migration 0122): plus `user_invites`, the one-time invite links.
     // BD-034 (migration 0123): plus `job_queue_migrations`, the record of the queue migrations.
     // M31 (migration 0125, TD-039): plus the five personal-notification tables.
-    expect(tables.length).toBe(96);
+    // M32 (migration 0126, TD-041): plus `feedback`, the projection the maintainers' Inbox reads.
+    expect(tables.length).toBe(97);
   });
 
   it('names every table and column in snake_case, matching the wire format', () => {

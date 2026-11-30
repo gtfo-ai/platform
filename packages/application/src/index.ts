@@ -70,6 +70,10 @@ export * from './events/open-transaction.js';
 export * from './events/outbox.js';
 export * from './events/replay.js';
 export * from './events/requeue.js';
+// Feedback: the projection the maintainers' Inbox reads (M32 S-32.2, TD-041)
+export * from './feedback/ports.js';
+export * from './feedback/projector.js';
+export * from './feedback/runtime.js';
 // Human time accounting: the projector product/19 §16 defines (WP-29)
 export * from './human-time/minutes.js';
 export * from './human-time/ports.js';
@@ -293,6 +297,7 @@ export * from './testing/memory-ask.js';
 export * from './testing/memory-bootstrap.js';
 export * from './testing/memory-cost.js';
 export * from './testing/memory-eventing.js';
+export * from './testing/memory-feedback.js';
 export * from './testing/memory-human-time.js';
 export * from './testing/memory-integrations.js';
 export * from './testing/memory-knowledge.js';

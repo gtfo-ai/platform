@@ -113,6 +113,11 @@ import {
   waitingOffers,
   writeProjectExecution,
 } from './queries/execution-queries.js';
+import {
+  findFeedbackProjectId,
+  listOrgFeedback,
+  setFeedbackHandled,
+} from './queries/feedback-queries.js';
 import { claimCommandAttempt, releaseCommandAttempt } from './queries/idempotency-queries.js';
 import {
   findLinkThread,
@@ -208,6 +213,7 @@ import { registerCommandRoutes } from './routes/commands.js';
 import { registerDeadLetterRoutes } from './routes/dead-letters.js';
 import { registerDownloadRoutes } from './routes/downloads.js';
 import { type FailedJobsReader, registerFailedJobRoutes } from './routes/failed-jobs.js';
+import { registerFeedbackRoutes } from './routes/feedback.js';
 import { type IntegrationRoutesOptions, registerIntegrationRoutes } from './routes/integrations.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerKbRoutes } from './routes/kb.js';
@@ -1489,6 +1495,21 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
         listBreakdown: options.breakdown?.queries.listBreakdown ?? (async () => []),
       },
       breakdown: options.breakdown?.commands ?? null,
+    });
+    // M32 S-32.2 (TD-041): the maintainers' feedback list and its handled mark.
+    await registerFeedbackRoutes(app, {
+      queries: {
+        projectRole: async (projectId, userId) =>
+          findProjectRole(options.database, projectId, userId),
+        visibleProjects,
+        feedbackProjectId: async (feedbackId) =>
+          findFeedbackProjectId(options.database, feedbackId),
+        projectExists: async (projectId) => projectExists(options.database, projectId),
+        list: async (input) => listOrgFeedback(options.database, input),
+        setHandled: async (input) => setFeedbackHandled(options.database, input),
+        claimAttempt: async (query) => claimCommandAttempt(options.database, query),
+        releaseAttempt: async (query) => releaseCommandAttempt(options.database, query),
+      },
     });
     await registerCommandRoutes(app, {
       // The nine functions the command routes need, bound to this process's database here so

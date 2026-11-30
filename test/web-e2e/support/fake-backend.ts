@@ -1063,6 +1063,14 @@ export const createFakeBackend = async (port = 0): Promise<FakeBackend> => {
         [`/api/runs/${fixtures.IDS.runWorker}/messages`]: fixtures.emptyRunMessages,
         [`/api/runs/${fixtures.IDS.runQueued}/messages`]: fixtures.emptyRunMessages,
         '/api/org/models': fixtures.orgModels,
+        // S-32.2: the operator maintains no project with feedback — no *Feedback* filter, nothing added
+        // to the Inbox badge.
+        '/api/org/feedback': {
+          items: [],
+          next_cursor: null,
+          unhandled_total: 0,
+          covers_projects: false,
+        },
         '/api/org/inbox': {
           questions: fixtures.inbox.questions.filter((item) => !answeredQuestions.has(item.id)),
           approvals: fixtures.inbox.approvals,

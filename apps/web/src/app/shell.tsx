@@ -68,7 +68,7 @@ import { type BadgeTone, Button, cx, formatInteger } from '../ui/kit.js';
 import { Logo } from '../ui/logo.js';
 import type { NavItem, NavLinkProps } from '../ui/nav-item.js';
 import { StatusIcon } from '../ui/status.js';
-import { inboxRows } from '../ui/task-status.js';
+import { inboxTotal } from '../ui/task-status.js';
 import { Tooltip } from '../ui/tooltip.js';
 import { UnderlineNav } from '../ui/underline-nav.js';
 import { UntrustedText } from '../ui/untrusted.js';
@@ -77,7 +77,14 @@ import { ClockFromOrganisation } from './clock.js';
 import { CommandLayer } from './keyboard.js';
 import { isCurrentSection, NAV } from './nav.js';
 import { pageWidth, requestStartTicket, START_TICKET_ANCHOR } from './project-frame.js';
-import { useAgents, useInbox, useProjects, useProjectTasks, useSession } from './queries.js';
+import {
+  useAgents,
+  useInbox,
+  useOrgFeedback,
+  useProjects,
+  useProjectTasks,
+  useSession,
+} from './queries.js';
 import { useRunFrame } from './run-frame.js';
 import { useServices } from './services.js';
 
@@ -85,7 +92,8 @@ export { isCurrentSection, NAV } from './nav.js';
 
 /**
  * The counts the frame shows: projects, what waits for a person (the Inbox's rows — open
- * questions, pending approvals, held CI jobs and stopped tasks, `ui/task-status.ts`' `inboxRows`)
+ * questions, pending approvals, held CI jobs and stopped tasks, `ui/task-status.ts`' `inboxRows` —
+ * plus the unhandled feedback of the projects the reader maintains, `inboxTotal`)
  * and the runs in flight (the agents read, the Home screen's "Agents running"). `undefined` while
  * a read has no answer — the frame then draws no number, never a zero it does not know (rule 16).
  */
@@ -98,12 +106,18 @@ export interface FrameCounts {
 export const useFrameCounts = (): FrameCounts => {
   const projects = useProjects();
   const inbox = useInbox();
+  const feedback = useOrgFeedback();
   const agents = useAgents();
   return {
     projects: projects.data?.items.length,
     // The Inbox's own rows (`ui/task-status.ts`): a held CI job (BACKLOG 1300) and, since S-25.15
-    // part B, a task stopped for a person are rows too.
-    inbox: inbox.data === undefined ? undefined : inboxRows(inbox.data).total,
+    // part B, a task stopped for a person are rows too — and since S-32.2 the unhandled feedback of
+    // the projects the reader maintains. No number until the feedback read has answered or failed,
+    // so the badge does not count once without it and again with it.
+    inbox:
+      inbox.data === undefined || feedback.isPending
+        ? undefined
+        : inboxTotal(inbox.data, feedback.data),
     running: agents.data?.items.length,
   };
 };

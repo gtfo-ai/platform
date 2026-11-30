@@ -1844,12 +1844,10 @@ export const reworkBranchName = (stored: StoredTask): string | null => {
  *
  * It writes no task row: feedback is its own aggregate and the task is not moved by an opinion. The
  * text is redacted here for the reason the module note gives, and the record is persisted **as its
- * event**. There is no `feedback` table yet: technical/03 fixes the row shape and says the table is
- * created by the work package that first persists feedback, and the honest reading is that the
- * append-only log already is that persistence — `feedback.received` is what WP-24's intake agent
- * reads, and nothing in this build queries feedback by any other key. A projection is filed as
- * discovered work rather than invented here from a row shape that no longer matches the published
- * record.
+ * event**. Since M32 S-32.2 (TD-041) the event has a reader: the feedback projection
+ * (`feedback/projector.ts`) copies the record into `feedback` (migration 0126), which the project's
+ * maintainers read in their Inbox. This command still writes only the event — the row is the
+ * projection's, so a backfill and a live dispatch produce the same one.
  */
 export const submitFeedbackCommand = async (
   deps: HumanCommandDependencies,

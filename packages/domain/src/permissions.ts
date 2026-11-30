@@ -95,6 +95,9 @@ export const PERMISSION_ACTIONS = [
   'task.approve_plan',
   'task.approve_budget',
   'task.feedback.create',
+  // Feedback, read and marked handled by a project's maintainers (M32 S-32.2, TD-041 item 4)
+  'feedback.read',
+  'feedback.handle',
   'task.ask',
   'task.export',
   // A task's owner (S-26.1): take an unassigned task or give back one's own; set anyone's
@@ -180,6 +183,10 @@ export const PERMISSION_REQUIREMENTS = {
   'task.approve_plan': 'maintainer',
   'task.approve_budget': 'maintainer',
   'task.feedback.create': 'member',
+  // TD-041 item 4: a project's maintainers read its feedback in the Inbox and mark it handled,
+  // judged by the effective role per project (`effectiveRole`), never the organisation role alone.
+  'feedback.read': 'maintainer',
+  'feedback.handle': 'maintainer',
   'task.ask': 'member',
   'task.export': 'member',
   // S-26.1 (TD-031's 2026-11-06 amendment item 3): a member takes an **unassigned** task or gives

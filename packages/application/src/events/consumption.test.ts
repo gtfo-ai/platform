@@ -15,11 +15,13 @@ import { readFileSync } from 'node:fs';
 import { DOMAIN_EVENT_TYPES, type DomainEventType } from '@platform/contracts';
 import { describe, expect, it } from 'vitest';
 import { costHandlers } from '../cost/runtime.js';
+import { feedbackHandlers } from '../feedback/runtime.js';
 import { humanTimeHandlers } from '../human-time/runtime.js';
 import { notifyHandlers } from '../notify/handlers.js';
 import { personalNotifyHandler } from '../notify/personal-decide.js';
 import { statsHandlers } from '../stats/runtime.js';
 import { createMemoryCostStore } from '../testing/memory-cost.js';
+import { createMemoryFeedbackStore } from '../testing/memory-feedback.js';
 import { createMemoryHumanTimeStore } from '../testing/memory-human-time.js';
 import { createMemoryStatsStore } from '../testing/memory-stats.js';
 import { createPipelineHarness } from '../testing/pipeline-harness.js';
@@ -193,6 +195,7 @@ describe('the declared table against the composed registrations', () => {
     }),
     ...humanTimeHandlers({ store: createMemoryHumanTimeStore() }),
     ...statsHandlers({ store: createMemoryStatsStore() }),
+    ...feedbackHandlers({ store: createMemoryFeedbackStore() }),
   ];
 
   it('has a real handler for every type it declares handled', () => {
@@ -280,6 +283,21 @@ describe('the declared table against the composed registrations', () => {
     );
     expect(owned).toContain('run.steered');
     expect(unconsumedRowsOwnedBy('WP-29')).toEqual([]);
+    for (const type of owned) {
+      expect({ type, consumption: EVENT_CONSUMPTION[type] }).toEqual({
+        type,
+        consumption: 'handled',
+      });
+    }
+  });
+
+  it('has no type left unconsumed that the feedback projector handles (S-32.2)', () => {
+    // The same four lines: `feedback.received` is the one type TD-041 item 2 flipped.
+    const owned = feedbackHandlers({ store: createMemoryFeedbackStore() }).flatMap((handler) =>
+      handler.eventTypes === 'all' ? [] : [...handler.eventTypes],
+    );
+    expect(owned).toEqual(['feedback.received']);
+    expect(UNCONSUMED_OWNERS['feedback.received']).toBeUndefined();
     for (const type of owned) {
       expect({ type, consumption: EVENT_CONSUMPTION[type] }).toEqual({
         type,

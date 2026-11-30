@@ -46,7 +46,7 @@ server on every request — the browser only hides what you cannot do.
 |---|---|
 | read boards, tasks, runs, budgets, the knowledge base | viewer |
 | answer a question, pause/resume, retry a stage, cancel a run, leave feedback, ask the task | member |
-| approve a plan or a budget, cancel a task, return it to a stage, rework it, decide a knowledge proposal, set budgets, run discovery | maintainer |
+| approve a plan or a budget, cancel a task, return it to a stage, rework it, decide a knowledge proposal, set budgets, run discovery, read the feedback left on a project's tasks and mark it handled | maintainer |
 | create a project, add an integration, manage users | admin |
 
 **Which projects you see** (BD-035). An administrator sees every project. Anybody else sees the
@@ -1270,7 +1270,7 @@ error naming the transition, not as a silent no-op — and each accepted one lea
 | **Rework** | maintainer | restarts the work with new instructions, which are required. The task moves to a **new branch** (`agentic/<ticket>-r2`, then a higher number on each later rework — the numbers can skip, because a plain return counts too) and the merge request you rejected is **closed** on the git provider with a comment naming the new branch; a new merge request is opened from the new branch when the work gets there again. Like **Return to stage**, it works on a task in **Needs you**, offers the same *Attach the check's last failure* box, and refuses a merged task |
 | **Answer a question** | member | answers a question the agent asked; the task continues |
 | **Decide an approval** | maintainer | approves or rejects a plan (and, where configured, a budget) |
-| **Feedback** | member | **Good** / **Bad** (a toggle: press it again to clear it) plus text, on the task |
+| **Feedback** | member | **Good** / **Bad** (a toggle: press it again to clear it) plus text, on the task. Once sent it says *Sent to this project’s maintainers. They see it in their Inbox.* — the project's maintainers (and administrators) find it under **Feedback** in their Inbox |
 
 A task that escalates **after its merge** — its retrospective failed, say — finishes rather than
 going back to work: **Resume** runs the retrospective (a task stopped at the merge gate itself
@@ -1795,7 +1795,7 @@ computed from whatever two samples the browser happened to see is a number with 
 
 **Inbox** in the top navigation: everything pending for you, across every project you see (BD-035,
 *Which projects you see* above), answerable in place — laid out like GitHub's notifications. The left column filters the list: **All**,
-**Questions**, **Approvals**, **Stopped**, or one project, each with its count. Each row starts with the
+**Questions**, **Approvals**, **Stopped**, **Feedback** (for a project you maintain, below), or one project, each with its count. Each row starts with the
 *needs you* bell, then the question's first line (or what the approval is about — *Plan v2 · size L ·
 6 files*), and under it
 where it is — project · ticket · stage — how long ago it was asked and, for a question, when it is due. Click a
@@ -1805,6 +1805,17 @@ no row approves in one click. A task whose CI check waits on a manual job somebo
 row too (*CI waits for someone to start the manual job deploy*), under **All** and its project, and
 **Open** takes you to the task, where *Start the job in GitLab* is the button. With nothing
 pending the page says *Nothing needs you*.
+
+**Feedback** people leave on a task (the **Good** / **Bad** and text at the foot of a task or a run)
+goes to the project's maintainers. If you are a maintainer of a project you see — an organisation
+maintainer or administrator, or a project member with the maintainer role — the Inbox has a
+**Feedback** filter, with the count of feedback nobody has handled yet; anybody else does not see the
+filter at all. Each row shows the rating, the first line of the text, who wrote it, where it is —
+project · ticket · stage — and when; the row opens the task, and **Mark handled** on the row takes it
+off the list (for every maintainer of that project, not only you). **Show handled** lists the handled
+ones too, each with **Undo**. Under **All**, the unhandled feedback is a section of its own below the
+rest, and the Inbox count in the top navigation includes it. The list shows the newest 50. Nothing is
+sent to chat or email about feedback yet (Q138).
 
 **A task stopped for a person** is a row of its own section, **Stopped, waiting for a person**, below
 the rest: why it waits — *Waiting for: Vojtěch Kaizr's Jira ticket* for a ticket someone else holds,

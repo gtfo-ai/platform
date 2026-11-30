@@ -126,6 +126,11 @@ interface World {
   readonly tasks?: readonly TaskListItem[];
   /** How many trials (shadow batches) the project has; the read answers 404 when undefined. */
   readonly trials?: number;
+  /**
+   * S-32.2: the unhandled feedback the reader maintains; the read answers 404 when undefined, as an
+   * older server does, and then adds nothing to the badge.
+   */
+  readonly feedback?: number;
 }
 
 /** A board row (S-25.7): a live task unless `mode` or the ticket's provider says otherwise. */
@@ -231,6 +236,14 @@ const fetchFor = (world: World) =>
         escalated: [],
       });
     }
+    if (path === '/api/org/feedback' && world.feedback !== undefined) {
+      return json({
+        items: [],
+        next_cursor: null,
+        unhandled_total: world.feedback,
+        covers_projects: true,
+      });
+    }
     if (/^\/api\/projects\/[^/]+\/shadow-batches$/.test(path) && world.trials !== undefined) {
       trialReads += 1;
       return json({
@@ -333,6 +346,21 @@ describe('the top bar', () => {
       name: 'Open the inbox, nothing waiting for you',
     });
     expect(empty.querySelector('[data-counter]')).toBeNull();
+  });
+
+  it('adds the unhandled feedback the reader maintains to the inbox button (S-32.2)', async () => {
+    start({ projects: [project(1)], questions: 2, approvals: 3, feedback: 4 }, '/');
+    const inbox = await within(await banner()).findByRole('link', {
+      name: 'Open the inbox, 9 waiting for you',
+    });
+    expect(inbox.querySelector('[data-counter]')?.textContent).toBe('9');
+    cleanup();
+    // Feedback alone is something waiting: the badge is not empty.
+    start({ projects: [project(1)], feedback: 1 }, '/');
+    const only = await within(await banner()).findByRole('link', {
+      name: 'Open the inbox, 1 waiting for you',
+    });
+    expect(only.querySelector('[data-counter]')?.textContent).toBe('1');
   });
 
   it('keeps the connection’s live region and its exact word inside the indicator', async () => {

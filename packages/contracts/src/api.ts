@@ -81,6 +81,7 @@ import {
   ciPipelineStatusSchema,
   configSourceSchema,
   contextPackRecordSchema,
+  feedbackRecordSchema,
   humanTimeKindSchema,
   jsonObjectSchema,
   jsonValueSchema,
@@ -4251,6 +4252,64 @@ export const inboxResponseSchema = z.strictObject({
   escalated: z.array(inboxEscalatedSchema).max(MAX_INBOX_ESCALATED),
 });
 
+// ── Feedback, for the maintainers who read it (M32 S-32.2, TD-041) ───────────────
+
+/** The most feedback rows one read of `GET /api/org/feedback` returns. */
+export const ORG_FEEDBACK_PAGE_SIZE = 50;
+
+/**
+ * `GET /api/org/feedback?state=&project_id=&cursor=` — `state` is `unhandled` (the default) or
+ * `all`; `project_id` narrows to one project (a hidden or missing one answers the same `404`);
+ * `cursor` is the previous page's `next_cursor`.
+ */
+export const orgFeedbackQuerySchema = z.strictObject({
+  state: z.enum(['unhandled', 'all']).optional(),
+  project_id: idSchema.optional(),
+  cursor: nonEmptyStringSchema.max(200).optional(),
+});
+
+/**
+ * One feedback row as a maintainer reads it: the published record, the table's handled mark, and
+ * where it is (`project_key`, `ticket_key`) and who wrote it (`author_name`) so the Inbox row needs
+ * no second read. `text` and both keys are untrusted (BD-022) — render them as text, never as markup.
+ * `text` was redacted where it was stored (TD-012, at the command).
+ */
+export const orgFeedbackItemSchema = feedbackRecordSchema.extend({
+  handled_at: isoDateTimeSchema.nullable(),
+  handled_by_user_id: idSchema.nullable(),
+  project_key: projectRecordSchema.shape.key,
+  ticket_key: nonEmptyStringSchema.nullable(),
+  author_name: z.string().nullable(),
+});
+
+export const orgFeedbackResponseSchema = z.strictObject({
+  items: z.array(orgFeedbackItemSchema).max(ORG_FEEDBACK_PAGE_SIZE),
+  next_cursor: nonEmptyStringSchema.nullable(),
+  /**
+   * The unhandled rows across every project this read covers — the same filter as `items`, so the
+   * count never names a project the caller may not read (TD-041 item 4). The Inbox badge adds it.
+   */
+  unhandled_total: z.int().nonnegative(),
+  /**
+   * Whether the caller may read the feedback of at least one project (they see it and are its
+   * maintainer or above). The Inbox draws its *Feedback* filter only when this is `true`.
+   */
+  covers_projects: z.boolean(),
+});
+
+/** `POST /api/feedback/:feedback_id/handled` — mark it handled, or `undo: true` to clear the mark. */
+export const markFeedbackHandledRequestSchema = z.strictObject({
+  undo: z.boolean().optional(),
+});
+
+export const markFeedbackHandledResponseSchema = z.strictObject({
+  feedback_id: idSchema,
+  /** The mark after this request: `false` after an undo. */
+  handled: z.boolean(),
+  /** `false` for a replayed `Idempotency-Key`: the mark was set once and nothing happened twice. */
+  performed: z.boolean(),
+});
+
 // `putBudgetRequestSchema` lived here from WP-01 until WP-30, unused, one key different from the
 // schema the route it was written for actually takes: it had no nullable `limit_usd`, so it could
 // set a cap and never remove one. It is deleted rather than kept beside `putBudgetsRequestSchema`,
@@ -4904,6 +4963,9 @@ export type RunMessagesResponse = z.infer<typeof runMessagesResponseSchema>;
 export type SteerRunRequest = z.infer<typeof steerRunRequestSchema>;
 export type RetryRunRequest = z.infer<typeof retryRunRequestSchema>;
 export type InboxResponse = z.infer<typeof inboxResponseSchema>;
+export type OrgFeedbackItem = z.infer<typeof orgFeedbackItemSchema>;
+export type OrgFeedbackResponse = z.infer<typeof orgFeedbackResponseSchema>;
+export type MarkFeedbackHandledResponse = z.infer<typeof markFeedbackHandledResponseSchema>;
 export type KbTreeResponse = z.infer<typeof kbTreeResponseSchema>;
 export type KbDocResponse = z.infer<typeof kbDocResponseSchema>;
 export type KbProposalsResponse = z.infer<typeof kbProposalsResponseSchema>;

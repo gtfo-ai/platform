@@ -17,7 +17,13 @@
  * Types only from the contracts, and the words from `humanize.ts` (which has no runtime dependency
  * either), so any surface can import it.
  */
-import type { GateWait, InboxResponse, TaskRecord, TaskState } from '@platform/contracts';
+import type {
+  GateWait,
+  InboxResponse,
+  OrgFeedbackResponse,
+  TaskRecord,
+  TaskState,
+} from '@platform/contracts';
 import { TASK_STATE_LABEL } from './humanize.js';
 import type { Status } from './status.js';
 
@@ -125,3 +131,14 @@ export const inboxRows = (inbox: InboxResponse): InboxResponse & { readonly tota
       inbox.questions.length + inbox.approvals.length + inbox.ci_held.length + escalated.length,
   };
 };
+
+/**
+ * What the Inbox counts — its rows' total plus the unhandled feedback of the projects the reader
+ * maintains (M32 S-32.2, TD-041 item 5). One function for the frame's badge, the Inbox's *All*
+ * counter and its empty state, so the three cannot disagree. A feedback read that has no answer
+ * (`undefined`: failed, or an older server) adds nothing.
+ */
+export const inboxTotal = (
+  inbox: InboxResponse,
+  feedback: Pick<OrgFeedbackResponse, 'unhandled_total'> | undefined,
+): number => inboxRows(inbox).total + (feedback?.unhandled_total ?? 0);

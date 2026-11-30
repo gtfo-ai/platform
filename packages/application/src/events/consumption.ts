@@ -307,7 +307,14 @@ export const EVENT_CONSUMPTION: Readonly<Record<DomainEventType, EventConsumptio
   // (product/18:33's classes are the ones a human acts on), and nothing emits it in this build
   // either (`cost/window.ts`). The UI band has no owner.
   'budget.reset': 'unconsumed',
-  'feedback.received': 'unconsumed', // Feedback intake agent; no work package owns it (WP-24 is review-only mode).
+  /**
+   * `handled` since M32 S-32.2 (TD-041 item 2) by the feedback projector at TD-005 priority 250
+   * (`feedback/projector.ts`), registered by `feedbackHandlers`: it copies each record into
+   * `feedback`, which the maintainers' list in the Inbox reads. A person was its first reader, not
+   * the Feedback-intake run product/07 describes — that run is still unbuilt (BACKLOG 1696), and
+   * when it lands it is a second consumer, which moves no entry.
+   */
+  'feedback.received': 'handled',
   // Emitted since WP-18b, and unconsumed **by decision** rather than by omission. technical/02's
   // column names "Index rebuild (40), UI" for all three; the index rebuild is the one that has to be
   // argued. It does not belong on `applied`: the platform commits a knowledge page to an
@@ -426,7 +433,6 @@ export const UNCONSUMED_OWNERS: Readonly<Partial<Record<DomainEventType, `WP-${s
     'workspace.destroyed': null,
     'workspace.exported': null,
     'budget.reset': null,
-    'feedback.received': null,
     'knowledge.proposal.created': null,
     'knowledge.proposal.applied': null,
     'knowledge.proposal.rejected': null,

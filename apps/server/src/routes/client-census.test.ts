@@ -1266,6 +1266,31 @@ describe('the client’s endpoint list against the server’s router', () => {
     }
   }, 15_000);
 
+  // M32 S-32.2 (TD-041): the maintainers' feedback list and its handled mark, named positively,
+  // each refusing an anonymous caller — the `POST` guarded in `preValidation`, so a body-less probe
+  // meets 401 rather than its body's 400.
+  it('names the feedback list and its handled mark and refuses an anonymous caller on each (S-32.2)', async () => {
+    const paths = clientPaths(
+      coreClientFiles().map((path) => ({
+        path,
+        source: readSource(path),
+      })),
+    );
+    for (const path of ['/api/org/feedback', '/api/feedback/{}/handled']) {
+      expect(paths).toContain(path);
+    }
+    for (const [method, url] of [
+      ['GET', '/api/org/feedback'],
+      ['POST', '/api/feedback/00000000-0000-4000-8000-000000000001/handled'],
+    ] as const) {
+      const response = await app.inject({ method, url });
+      const body = response.json() as ApiErrorBody;
+      expect(`${method} ${url} ${response.statusCode} ${body.error?.code ?? ''}`).toBe(
+        `${method} ${url} 401 unauthenticated`,
+      );
+    }
+  }, 15_000);
+
   it('refuses an anonymous caller on every served path that is not deliberately public', async () => {
     const paths = clientPaths(
       coreClientFiles().map((path) => ({

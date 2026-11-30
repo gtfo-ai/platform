@@ -10,9 +10,20 @@
  * `rating: 1..5`, so this maps 👍 to 5 and 👎 to 1 rather than inventing a second field on the
  * wire. Nothing is sent when neither is pressed: `rating` is optional and an unset opinion is not
  * a neutral 3.
+ *
+ * **Who reads it** (S-32.2): the project's maintainers, in the Inbox's *Feedback* filter
+ * (`features/inbox.tsx`), and the confirmation says so.
  */
 import { type ReactElement, useState } from 'react';
 import { Button, Card, ErrorNotice, SectionHeading } from '../ui/kit.js';
+
+/**
+ * The confirmation (M32 S-32.2, TD-041 item 5): where the feedback goes, so a person who is not a
+ * maintainer knows who reads it — it used to say only *Feedback recorded*, and on a pilot nobody
+ * ever read one.
+ */
+export const FEEDBACK_SENT_WORDS =
+  'Sent to this project’s maintainers. They see it in their Inbox.' as const;
 
 export const THUMBS_UP_RATING = 5;
 export const THUMBS_DOWN_RATING = 1;
@@ -87,7 +98,11 @@ export const FeedbackForm = ({
         </Button>
       </form>
       {error === null ? null : <ErrorNotice title="That feedback was refused." error={error} />}
-      {accepted ? <p className="text-xs text-fg-muted">Feedback recorded.</p> : null}
+      {accepted ? (
+        <p className="text-xs text-fg-muted" data-feedback-sent="">
+          {FEEDBACK_SENT_WORDS}
+        </p>
+      ) : null}
     </Card>
   );
 };

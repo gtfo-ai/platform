@@ -311,6 +311,11 @@ export const CODE_SENTENCE: Readonly<Record<string, CodeSentence>> = {
   model_not_listed: 'That model is not one this project may use. Choose a model from the list.',
   breakdown_refused:
     'This breakdown can no longer be decided: the task is not waiting on it, or the items you chose were already decided. Reload the page to see what is still waiting.',
+  // S-32.2 (TD-041): the handled mark on a piece of feedback, and its undo.
+  feedback_already_handled:
+    'Somebody has already marked this feedback handled. Reload the Inbox to see the list as it is now.',
+  feedback_not_handled:
+    'This feedback is not marked handled, so there is nothing to undo. Reload the Inbox to see the list as it is now.',
   ask_already_recorded:
     'This question was already sent to the task. Reload the page to see it and its answer.',
   rate_limited:

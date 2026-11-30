@@ -11,6 +11,7 @@ export * from './cost.js';
 export * from './enums.js';
 export * from './events.js';
 export * from './execution.js';
+export * from './feedback.js';
 export * from './identity.js';
 export * from './knowledge.js';
 export * from './notifications.js';

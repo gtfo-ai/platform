@@ -32,14 +32,28 @@
  * that also has a question or an approval is listed once, as that row (`ui/task-status.ts`'
  * `inboxRows`, which the frame's badge counts too).
  *
- * Every string an agent or a provider wrote — the question, the ticket key, a project's name, a
- * job's name, a tracker assignee's name — renders through `ui/untrusted.tsx`.
+ * **Feedback** (M32 S-32.2, TD-041 item 5) is a filter of its own, drawn only when the feedback
+ * read covers at least one project — the caller sees it and is its maintainer or above. Its rows are
+ * the feedback people left on tasks: the rating, the text's first line, who wrote it, where (`PROJ ·
+ * KEY · stage`) and when; the row opens the task, and *Mark handled* (or *Undo*) sits on it. Under
+ * **All** the unhandled feedback is its own section below the rest, and the *All* counter, the empty
+ * state and the frame's badge count it through one function (`ui/task-status.ts`' `inboxTotal`).
+ *
+ * Every string an agent, a provider or a person wrote — the question, the ticket key, a project's
+ * name, a job's name, a tracker assignee's name, the feedback and its author's name — renders
+ * through `ui/untrusted.tsx`.
  */
 import { BellIcon } from '@primer/octicons-react/BellIcon';
 import { ChevronRightIcon } from '@primer/octicons-react/ChevronRightIcon';
 import { Link } from '@tanstack/react-router';
 import { Fragment, type ReactElement, type ReactNode, useId, useState } from 'react';
-import { useInbox, useProjects, useTasks } from '../app/queries.js';
+import {
+  useFeedbackHandled,
+  useInbox,
+  useOrgFeedback,
+  useProjects,
+  useTasks,
+} from '../app/queries.js';
 import { useServices } from '../app/services.js';
 import { useTopics } from '../realtime/provider.js';
 import { Blankslate } from '../ui/blankslate.js';
@@ -57,7 +71,7 @@ import { formatAgo } from '../ui/relative-time.js';
 import { rowLink } from '../ui/row-link.js';
 import { Skeleton } from '../ui/skeleton.js';
 import { StatusIcon } from '../ui/status.js';
-import { inboxRows } from '../ui/task-status.js';
+import { inboxRows, inboxTotal } from '../ui/task-status.js';
 import { UntrustedText } from '../ui/untrusted.js';
 import { sanitiseUntrusted } from '../ui/untrusted-text.js';
 import { APPROVAL_WAIT_WORDS } from '../ui/words/approvals.js';
@@ -72,6 +86,7 @@ type Question = Inbox['questions'][number];
 type Approval = Inbox['approvals'][number];
 type CiHeld = Inbox['ci_held'][number];
 type StoppedTask = Inbox['escalated'][number];
+type Feedback = NonNullable<ReturnType<typeof useOrgFeedback>['data']>['items'][number];
 
 /** The filter the NavList holds: a kind, or one project by id. */
 type Filter =
@@ -79,6 +94,7 @@ type Filter =
   | { readonly kind: 'questions' }
   | { readonly kind: 'approvals' }
   | { readonly kind: 'stopped' }
+  | { readonly kind: 'feedback' }
   | { readonly kind: 'project'; readonly projectId: string };
 
 interface Where {
@@ -412,6 +428,153 @@ const EscalatedRow = ({
   );
 };
 
+/** A rating as words: the form's thumbs are 5 and 1 (`features/feedback.tsx`); anything else `N/5`. */
+export const ratingWords = (rating: number | null | undefined): string | null =>
+  rating === null || rating === undefined
+    ? null
+    : rating === 5
+      ? 'Good'
+      : rating === 1
+        ? 'Bad'
+        : `${rating}/5`;
+
+/**
+ * One piece of feedback (S-32.2): the rating, the text's first line, who wrote it, where and when.
+ * The row opens the task; *Mark handled* — or *Undo* on a handled row — keeps its own click.
+ */
+const FeedbackRow = ({
+  item,
+  nowMs,
+}: {
+  readonly item: Feedback;
+  readonly nowMs: number;
+}): ReactElement => {
+  const handled = useFeedbackHandled();
+  const isHandled = item.handled_at !== null;
+  const rating = ratingWords(item.rating);
+  return (
+    <>
+      <ListRow
+        leading={
+          <StatusIcon
+            status={isHandled ? 'success' : 'needs_you'}
+            label={isHandled ? 'Feedback, handled' : 'Feedback'}
+          />
+        }
+        title={
+          <span data-inbox-feedback={item.id}>
+            <UntrustedText
+              value={markdownToPlainText(firstLine(item.text))}
+              className="line-clamp-2"
+            />
+          </span>
+        }
+        meta={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {rating === null ? null : (
+              <>
+                <span data-feedback-rating="">{rating}</span>
+                <Dot />
+              </>
+            )}
+            <span>
+              {'From '}
+              <UntrustedText value={item.author_name ?? 'someone'} />
+            </span>
+            <Dot />
+            <WhereLine
+              where={{
+                projectId: item.project_id,
+                project: item.project_key,
+                ticket: item.ticket_key ?? null,
+              }}
+              stage={item.stage ?? null}
+            />
+            <Dot />
+            <span>{timeLine('left', item.created_at, null, nowMs)}</span>
+          </span>
+        }
+        actions={
+          <span className="inline-flex items-center gap-2">
+            <Button
+              size="sm"
+              disabled={handled.isPending}
+              onClick={() => {
+                handled.mutate({ feedbackId: item.id, undo: isHandled });
+              }}
+            >
+              {isHandled ? 'Undo' : 'Mark handled'}
+            </Button>
+            {item.task_id === null || item.task_id === undefined ? null : (
+              <Link
+                to="/tasks/$taskId"
+                params={{ taskId: item.task_id }}
+                {...rowLink(buttonClassName('invisible', 'sm'))}
+              >
+                Open task
+              </Link>
+            )}
+          </span>
+        }
+      />
+      {handled.isError ? (
+        <li className="px-4 py-2 pl-11">
+          <ErrorNotice title="That mark was refused." error={handled.error} />
+        </li>
+      ) : null}
+    </>
+  );
+};
+
+/**
+ * The feedback section (S-32.2): the unhandled rows, or every row once *Show handled* is on.
+ */
+const FeedbackSection = ({
+  rows,
+  showHandled,
+  onShowHandled,
+  nowMs,
+  more,
+}: {
+  readonly rows: readonly Feedback[];
+  readonly showHandled: boolean;
+  readonly onShowHandled: ((next: boolean) => void) | null;
+  readonly nowMs: number;
+  readonly more: boolean;
+}): ReactElement => (
+  <ListBox
+    label="Feedback"
+    header={
+      <ListBoxHeader>
+        <span className="font-semibold text-fg" data-inbox-section="feedback">
+          {showHandled
+            ? `${formatInteger(rows.length)} feedback`
+            : `${formatInteger(rows.length)} feedback not handled yet`}
+        </span>
+        {onShowHandled === null ? null : (
+          <Button size="sm" aria-pressed={showHandled} onClick={() => onShowHandled(!showHandled)}>
+            Show handled
+          </Button>
+        )}
+      </ListBoxHeader>
+    }
+  >
+    {rows.length === 0 ? (
+      <li className="px-4 py-3 text-sm text-fg-muted">
+        {showHandled ? 'No feedback yet.' : 'No feedback waiting.'}
+      </li>
+    ) : null}
+    {rows.map((item) => (
+      <FeedbackRow key={item.id} item={item} nowMs={nowMs} />
+    ))}
+    {more ? (
+      <li className="px-4 py-2 text-xs text-fg-muted">
+        The newest 50 are listed; mark some handled to see older ones.
+      </li>
+    ) : null}
+  </ListBox>
+);
+
 /**
  * PROGRESS backlog 163's inbox half, closed by decision at WP-95 rather than built: this list is
  * what a person can still act on **here**, and an expired question can no longer be answered
@@ -442,6 +605,10 @@ export const InboxScreen = (): ReactElement => {
   const { now } = useServices();
   const nowMs = now();
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
+  const [showHandled, setShowHandled] = useState(false);
+  // S-32.2: the unhandled feedback always (the counts), every row only when asked for.
+  const feedback = useOrgFeedback('unhandled');
+  const feedbackAll = useOrgFeedback('all', { enabled: showHandled });
 
   // The one reading of what the Inbox lists, the frame's badge's too (`ui/task-status.ts`).
   const rows = inbox.data === undefined ? null : inboxRows(inbox.data);
@@ -527,6 +694,17 @@ export const InboxScreen = (): ReactElement => {
   });
 
   const total = rows?.total ?? 0;
+  // What the *All* counter, the empty state and the frame's badge count (`inboxTotal`).
+  const allTotal = inbox.data === undefined ? 0 : inboxTotal(inbox.data, feedback.data);
+  const coversFeedback = feedback.data?.covers_projects === true;
+  const unhandledFeedback = feedback.data?.items ?? [];
+  const feedbackOnly = filter.kind === 'feedback';
+  // *Show handled* applies under the Feedback filter only; *All* lists what is not handled yet.
+  const everyFeedback = feedbackOnly && showHandled;
+  const feedbackPage = everyFeedback ? feedbackAll.data : feedback.data;
+  const feedbackRows = feedbackPage?.items ?? [];
+  const feedbackMore =
+    feedbackPage?.next_cursor !== null && feedbackPage?.next_cursor !== undefined;
   // What waits on an answer, a decision or a job, above; the stopped tasks are their own section.
   const shown = shownQuestions.length + shownApprovals.length + shownCiHeld.length;
   const settled = inbox.isSuccess;
@@ -546,7 +724,7 @@ export const InboxScreen = (): ReactElement => {
                 {
                   id: 'all',
                   label: 'All',
-                  ...(settled ? { counter: total } : {}),
+                  ...(settled ? { counter: allTotal } : {}),
                   current: filter.kind === 'all',
                   onSelect: () => setFilter({ kind: 'all' }),
                 },
@@ -571,6 +749,18 @@ export const InboxScreen = (): ReactElement => {
                   current: filter.kind === 'stopped',
                   onSelect: () => setFilter({ kind: 'stopped' }),
                 },
+                // S-32.2: drawn only when the read covers a project the reader maintains.
+                ...(coversFeedback
+                  ? [
+                      {
+                        id: 'feedback',
+                        label: 'Feedback',
+                        counter: feedback.data?.unhandled_total ?? 0,
+                        current: feedbackOnly,
+                        onSelect: () => setFilter({ kind: 'feedback' }),
+                      },
+                    ]
+                  : []),
               ],
             },
             ...(projectItems.length === 0 ? [] : [{ label: 'Projects', items: projectItems }]),
@@ -578,16 +768,16 @@ export const InboxScreen = (): ReactElement => {
         />
         <div className="flex min-w-0 flex-col gap-3">
           {inbox.isPending ? <Skeleton label="Loading inbox…" lines={3} /> : null}
-          {settled && total === 0 ? (
+          {settled && allTotal === 0 && !feedbackOnly ? (
             <Blankslate
               informational
               size="spacious"
               icon={<BellIcon size={24} />}
               title="Nothing needs you"
-              hint="Questions an agent cannot answer itself, approvals a maintainer owes, CI jobs only a person can start and tasks stopped for a person land here. Questions and approvals reach the ticket and chat at the same time, and the first answer anywhere wins."
+              hint="Questions an agent cannot answer itself, approvals a maintainer owes, CI jobs only a person can start and tasks stopped for a person land here — and, for a project you maintain, the feedback people leave on its tasks. Questions and approvals reach the ticket and chat at the same time, and the first answer anywhere wins."
             />
           ) : null}
-          {settled && total > 0 && (shown > 0 || shownEscalated.length === 0) ? (
+          {settled && !feedbackOnly && total > 0 && (shown > 0 || shownEscalated.length === 0) ? (
             <ListBox
               label="Waiting for you"
               header={
@@ -628,7 +818,7 @@ export const InboxScreen = (): ReactElement => {
               ))}
             </ListBox>
           ) : null}
-          {settled && shownEscalated.length > 0 ? (
+          {settled && !feedbackOnly && shownEscalated.length > 0 ? (
             <ListBox
               label="Stopped, waiting for a person"
               header={
@@ -648,6 +838,16 @@ export const InboxScreen = (): ReactElement => {
                 />
               ))}
             </ListBox>
+          ) : null}
+          {coversFeedback &&
+          (feedbackOnly || (filter.kind === 'all' && unhandledFeedback.length > 0)) ? (
+            <FeedbackSection
+              rows={feedbackRows}
+              showHandled={everyFeedback}
+              onShowHandled={feedbackOnly ? setShowHandled : null}
+              nowMs={nowMs}
+              more={feedbackMore}
+            />
           ) : null}
         </div>
       </div>

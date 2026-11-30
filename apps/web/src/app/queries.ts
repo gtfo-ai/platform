@@ -803,6 +803,53 @@ export const useInbox = () => {
 };
 
 /**
+ * The feedback the caller maintains (M32 S-32.2, TD-041): its rows for the Inbox's *Feedback*
+ * filter and `unhandled_total` for the frame's Inbox badge.
+ *
+ * **Polled once a minute**, not `FOREVER`: no live frame announces `feedback.received` (it is not a
+ * `task.*` or `run.*` type), and the row is written by a projection after the event commits, so an
+ * invalidation on the event would race it. A failed read — an older server's 404, a refusal — is
+ * read as "covers no project" by its callers and is not retried.
+ */
+export const useOrgFeedback = (
+  state: 'unhandled' | 'all' = 'unhandled',
+  options: { readonly enabled?: boolean } = {},
+) => {
+  const { endpoints } = useServices();
+  return useQuery({
+    queryKey: [...queryKeys.orgFeedback(state)],
+    queryFn: () => endpoints.orgFeedback({ state }),
+    enabled: options.enabled ?? true,
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+};
+
+/**
+ * *Mark handled* and its undo. The key is per **intent** — this row, this direction — because the
+ * route requires one; a retry of the same click reuses it and a replay answers `performed: false`.
+ */
+export const useFeedbackHandled = (mint?: MintKey) => {
+  const { endpoints } = useServices();
+  const queryClient = useQueryClient();
+  const intents = useIntentKeys(mint);
+  return useMutation({
+    mutationFn: (input: { readonly feedbackId: string; readonly undo: boolean }) =>
+      endpoints.markFeedbackHandled(
+        input.feedbackId,
+        input.undo ? { undo: true } : {},
+        intents.keyFor(['feedback.handled', input.feedbackId, input.undo]),
+      ),
+    onSuccess: async (_result, input) => {
+      intents.release(['feedback.handled', input.feedbackId, input.undo]);
+      await queryClient.invalidateQueries({ queryKey: [...queryKeys.orgFeedbackAll] });
+    },
+  });
+};
+
+/**
  * The provider-account mappings (WP-43). Admin-only on the server (`org.users.manage`), so a
  * non-admin gets a 403 and the section says so rather than drawing an empty list.
  */

@@ -64,6 +64,8 @@ const EXPECTED_ROLES: Record<PermissionAction, readonly UserRole[]> = {
   'task.approve_plan': MAINTAINER_UP,
   'task.approve_budget': MAINTAINER_UP,
   'task.feedback.create': MEMBER_UP,
+  'feedback.read': MAINTAINER_UP,
+  'feedback.handle': MAINTAINER_UP,
   'task.ask': MEMBER_UP,
   'task.export': MEMBER_UP,
   'task.owner.take': MEMBER_UP,

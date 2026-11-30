@@ -78,6 +78,7 @@ import {
   assertSettingsReadOutsideTransaction,
   type BindingLifecycle,
   BUDGET_APPROVAL_SETTLE_COMPONENT,
+  backfillFeedback,
   composeSecretRedactors,
   costHandlers,
   createBudgetGuard,
@@ -98,6 +99,7 @@ import {
   createWebhookIngress,
   DEFAULT_USAGE_PAUSE_SECONDS,
   defaultProjectSettings,
+  feedbackHandlers,
   humanTimeHandlers,
   PIPELINE_ACTOR,
   ProjectSettingsInvalidError,
@@ -136,6 +138,7 @@ import {
   cost as costAdapters,
   dependencies as dependencyAdapters,
   eventing as eventingAdapters,
+  feedback as feedbackAdapters,
   humanTime as humanTimeAdapters,
   integrations as integrationAdapters,
   jobs as jobsAdapters,
@@ -1686,6 +1689,27 @@ export const composePipeline = async (
   })) {
     options.eventing.bus.register(handler);
   }
+  /**
+   * The feedback projection (M32 S-32.2, TD-041 item 2), composed here for the same reason as the
+   * three above: `EVENT_CONSUMPTION` declares `feedback.received` handled, so a process that sweeps
+   * must be able to handle it. It borrows no connection of its own and enqueues nothing.
+   *
+   * **The backfill runs once per start, after the registration** — the events appended before any
+   * build read them. `backfillFeedback` never throws: a failure is logged and the start goes on,
+   * and an overlap with live dispatch is claimed once through `handler_executions`.
+   */
+  const feedbackProjection = feedbackHandlers({
+    store: feedbackAdapters.createPostgresFeedbackStore(),
+  });
+  for (const handler of feedbackProjection) {
+    options.eventing.bus.register(handler);
+  }
+  await backfillFeedback({
+    handlers: feedbackProjection,
+    eventStore: options.eventing.store,
+    unitOfWork: options.eventing.unitOfWork,
+    logger: options.logger,
+  });
   /**
    * What a poisoned event does to its task (WP-49), registered here rather than passed to
    * `createEventing`: the bus is built before this function has a `PipelineStore` to escalate with,

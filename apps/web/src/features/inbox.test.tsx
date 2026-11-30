@@ -9,7 +9,13 @@
  * and their tasks; a question row expands in place and its *Answer* sends the command; and an
  * agent's question renders as text.
  */
-import type { InboxResponse, TaskDetailResponse, TaskRecord } from '@platform/contracts';
+import type {
+  InboxResponse,
+  OrgFeedbackItem,
+  OrgFeedbackResponse,
+  TaskDetailResponse,
+  TaskRecord,
+} from '@platform/contracts';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +23,7 @@ import { createApp } from '../app/app.js';
 import type { SessionResponse } from '../auth/session.js';
 import { formatDateTime } from '../ui/kit.js';
 import { ROW_LINK_ATTRIBUTE } from '../ui/row-link.js';
-import { firstLine, timeLine } from './inbox.js';
+import { firstLine, ratingWords, timeLine } from './inbox.js';
 
 const TASK = '00000000-0000-4000-8000-0000000000c1';
 const OTHER_TASK = '00000000-0000-4000-8000-0000000000c2';
@@ -773,5 +779,144 @@ describe('timeLine', () => {
 
   it('prints a question with no deadline with neither', () => {
     expect(timeLine('asked', '2026-09-29T09:00:00.000Z', null, NOW)).toBe('asked 5 m ago');
+  });
+});
+
+/**
+ * **Feedback gets its first reader** (M32 S-32.2, TD-041 item 5): the Inbox's *Feedback* filter,
+ * drawn only when the read covers a project; its rows as text; *Mark handled* from the row; and the
+ * unhandled count in *All*.
+ */
+describe('feedback', () => {
+  const FEEDBACK_ID = '00000000-0000-4000-8000-0000000000f1';
+  const item = (overrides: Partial<OrgFeedbackItem> = {}): OrgFeedbackItem =>
+    ({
+      id: FEEDBACK_ID,
+      project_id: PROJECT,
+      task_id: TASK,
+      author_user_id: '00000000-0000-4000-8000-000000000003',
+      author_identity: null,
+      scope: 'task',
+      stage: 'implementation',
+      artifact_id: null,
+      // Markup a person typed: it must reach the screen as the characters, never as an element.
+      text: '<b>The plan</b> missed the retry budget.\nSecond line.',
+      rating: 1,
+      source_channel: 'ui',
+      created_at: '2026-09-29T09:00:00.000Z',
+      handled_at: null,
+      handled_by_user_id: null,
+      project_key: 'acme',
+      ticket_key: 'ACME-7',
+      author_name: 'Fake Member',
+      ...overrides,
+    }) as OrgFeedbackItem;
+
+  const read = (items: OrgFeedbackItem[], covers = true): OrgFeedbackResponse => ({
+    items,
+    next_cursor: null,
+    unhandled_total: items.filter((entry) => entry.handled_at === null).length,
+    covers_projects: covers,
+  });
+
+  /** The inbox's fake server, with the feedback read and the mark in front of it. */
+  const withFeedback = (state: { feedback: OrgFeedbackResponse }) => {
+    const base = fakeServer();
+    const marks: { url: string; key: string | null; body: unknown }[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = String(input);
+      if (url.includes('/api/org/feedback')) return json(state.feedback);
+      if ((init?.method ?? 'GET') === 'POST' && url.includes('/handled')) {
+        const headers = new Headers(init?.headers);
+        marks.push({
+          url,
+          key: headers.get('idempotency-key'),
+          body: JSON.parse(String(init?.body ?? '{}')),
+        });
+        state.feedback = read([]);
+        return json({ feedback_id: FEEDBACK_ID, handled: true, performed: true });
+      }
+      return base.fetchImpl(input, init);
+    }) as typeof fetch;
+    return { marks, fetchImpl };
+  };
+
+  it('draws no Feedback filter when the read covers no project', async () => {
+    inbox = { questions: [question()], approvals: [], ci_held: [], escalated: [] };
+    const { fetchImpl } = withFeedback({ feedback: read([], false) });
+    await renderInbox(fetchImpl);
+    const filters = screen.getByRole('navigation', { name: 'Inbox filters' });
+    // Settled: the *All* counter is drawn, and the feedback read has answered by then too.
+    await waitFor(() => {
+      expect(within(filters).getByRole('button', { name: /^All/ }).textContent).toContain('1');
+    });
+    expect(within(filters).queryByRole('button', { name: /^Feedback/ })).toBeNull();
+  });
+
+  it('draws no Feedback filter when the read fails — an older server answers 404', async () => {
+    inbox = { questions: [question()], approvals: [], ci_held: [], escalated: [] };
+    await renderInbox(fakeServer().fetchImpl);
+    const filters = screen.getByRole('navigation', { name: 'Inbox filters' });
+    expect(within(filters).getByRole('button', { name: /^All/ }).textContent).toContain('1');
+    expect(within(filters).queryByRole('button', { name: /^Feedback/ })).toBeNull();
+  });
+
+  it('lists feedback under its filter as text, and counts it in All', async () => {
+    inbox = { questions: [question()], approvals: [], ci_held: [], escalated: [] };
+    const { fetchImpl } = withFeedback({ feedback: read([item()]) });
+    await renderInbox(fetchImpl);
+    const filters = screen.getByRole('navigation', { name: 'Inbox filters' });
+    const feedbackFilter = await within(filters).findByRole('button', { name: /^Feedback/ });
+    expect(feedbackFilter.textContent).toContain('1');
+    // One question and one piece of feedback: the frame's badge and *All* count the same two.
+    expect(within(filters).getByRole('button', { name: /^All/ }).textContent).toContain('2');
+
+    await userEvent.setup().click(feedbackFilter);
+    const row = await waitFor(() => {
+      const found = document.querySelector(`[data-inbox-feedback="${FEEDBACK_ID}"]`);
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    // The first line, as the characters typed — no `<b>` element was made of them.
+    expect(row.textContent).toBe('<b>The plan</b> missed the retry budget.');
+    expect(row.querySelector('b')).toBeNull();
+    expect(document.body.textContent).not.toContain('Second line.');
+    const list = screen.getByRole('list', { name: 'Feedback' });
+    expect(list.textContent).toContain('Bad');
+    expect(list.textContent).toContain('From Fake Member');
+    expect(list.textContent).toContain('acme·ACME-7·');
+    // The question is not under this filter.
+    expect(screen.queryByRole('list', { name: 'Waiting for you' })).toBeNull();
+    // The row opens its task.
+    const open = within(list).getByRole('link', { name: 'Open task' });
+    expect(open.getAttribute('href')).toBe(`/tasks/${TASK}`);
+    expect(open.hasAttribute(ROW_LINK_ATTRIBUTE)).toBe(true);
+  });
+
+  it('marks feedback handled from the row with an Idempotency-Key, and the row leaves', async () => {
+    inbox = { questions: [], approvals: [], ci_held: [], escalated: [] };
+    const state = { feedback: read([item()]) };
+    const { marks, fetchImpl } = withFeedback(state);
+    render(createApp({ fetchImpl, realtime: false, now: () => NOW }).element);
+    // Under *All*: the only thing waiting is the feedback, so there is no empty state.
+    const list = await screen.findByRole('list', { name: 'Feedback' });
+    expect(screen.queryByText('Nothing needs you')).toBeNull();
+
+    await userEvent.setup().click(within(list).getByRole('button', { name: 'Mark handled' }));
+    await waitFor(() => {
+      expect(marks).toHaveLength(1);
+    });
+    expect(marks[0]?.url).toContain(`/api/feedback/${FEEDBACK_ID}/handled`);
+    expect(marks[0]?.key).toMatch(/.+/);
+    expect(marks[0]?.body).toEqual({});
+    // Read again: nothing is left, so the Inbox is empty.
+    expect(await screen.findByText('Nothing needs you')).toBeTruthy();
+  });
+
+  it('words a rating: the form’s thumbs, and anything else out of five', () => {
+    expect(ratingWords(5)).toBe('Good');
+    expect(ratingWords(1)).toBe('Bad');
+    expect(ratingWords(3)).toBe('3/5');
+    expect(ratingWords(null)).toBeNull();
   });
 });

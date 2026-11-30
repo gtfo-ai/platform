@@ -861,7 +861,7 @@ export const registerCommandRoutes = async (
       schema: {
         summary: 'Record feedback about this task, a stage or an artifact',
         description:
-          'An opinion, not a transition: the task does not move. The text is untrusted (BD-022) and is redacted where it is stored; it is persisted as its `feedback.received` event, which is what the feedback intake agent reads.',
+          'An opinion, not a transition: the task does not move. The text is untrusted (BD-022) and is redacted where it is stored; it is persisted as its `feedback.received` event, which the feedback projection copies into the list the project’s maintainers read in their Inbox (`GET /api/org/feedback`, S-32.2).',
         tags: ['tasks'],
         params: taskParamsSchema,
         body: submitFeedbackRequestSchema,

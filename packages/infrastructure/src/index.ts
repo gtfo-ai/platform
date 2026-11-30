@@ -31,6 +31,7 @@ export * as db from './db/index.js';
 export * as dependencies from './dependencies/index.js';
 export * as errorReporting from './error-reporting/index.js';
 export * as eventing from './events/index.js';
+export * as feedback from './feedback/index.js';
 export * as humanTime from './human-time/index.js';
 export * as integrations from './integrations/index.js';
 export * as jobs from './jobs/index.js';

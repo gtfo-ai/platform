@@ -67,6 +67,13 @@ const VISIBILITY_CLASSES: Readonly<Record<string, Classified>> = {
   'GET /api/org/agents': { class: 'list', why: 'filtered in SQL by the caller’s set (item 3)' },
   'GET /api/org/models': { class: 'unchanged', why: 'names no project (item 5)' },
   'GET /api/org/inbox': { class: 'list', why: 'filtered in SQL by the caller’s set (item 3)' },
+  // M32 S-32.2 (TD-041 item 4): the caller's set ∧ the projects they maintain, in SQL; the count
+  // through the same predicate; a hidden or missing `?project_id=` the same 404.
+  'GET /api/org/feedback': {
+    class: 'list',
+    why: 'filtered in SQL by the caller’s set and their effective role (TD-041 item 4)',
+  },
+  'POST /api/feedback/:feedback_id/handled': { class: 'guarded' },
   'POST /api/org/identities': { class: 'unchanged', why: 'admin-only (item 5)' },
   'DELETE /api/org/identities/:provider/:external_id': {
     class: 'unchanged',

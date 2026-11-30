@@ -81,6 +81,8 @@ import {
   kbProposalsResponseSchema,
   kbTreeResponseSchema,
   manualJobsSeenResponseSchema,
+  markFeedbackHandledRequestSchema,
+  markFeedbackHandledResponseSchema,
   myIdentityListSchema,
   myNotificationAddressesResponseSchema,
   myTaskLimitResponseSchema,
@@ -89,6 +91,7 @@ import {
   notificationPreferencesResponseSchema,
   notificationQuietHoursResponseSchema,
   orgAuditResponseSchema,
+  orgFeedbackResponseSchema,
   orgModelsResponseSchema,
   orgSettingsResponseSchema,
   orgStatsResponseSchema,
@@ -423,6 +426,21 @@ export interface Endpoints {
   /** `GET /api/org/models` (WP-159): the model ids *Retry run* offers, from `price_list`. */
   readonly orgModels: () => Promise<z.output<typeof orgModelsResponseSchema>>;
   readonly inbox: () => Promise<z.output<typeof inboxResponseSchema>>;
+  /**
+   * `GET /api/org/feedback` (M32 S-32.2, TD-041): the feedback of the projects the caller sees and
+   * maintains, newest first, with the unhandled count the Inbox badge adds.
+   */
+  readonly orgFeedback: (query: {
+    readonly state?: 'unhandled' | 'all';
+    readonly project_id?: string;
+    readonly cursor?: string;
+  }) => Promise<z.output<typeof orgFeedbackResponseSchema>>;
+  /** `POST /api/feedback/:id/handled` — mark it handled, or `{ undo: true }` to clear the mark. */
+  readonly markFeedbackHandled: (
+    feedbackId: string,
+    body: z.input<typeof markFeedbackHandledRequestSchema>,
+    idempotencyKey: string,
+  ) => Promise<z.output<typeof markFeedbackHandledResponseSchema>>;
   readonly integrations: () => Promise<z.output<typeof integrationsResponseSchema>>;
   /**
    * `GET /api/integrations/providers` — the providers this build ships and the fields each one asks
@@ -1088,6 +1106,15 @@ export const createEndpoints = (client: ApiClient): Endpoints => {
     agents: () => client.get('/api/org/agents', { schema: agentsResponseSchema }),
     orgModels: () => client.get('/api/org/models', { schema: orgModelsResponseSchema }),
     inbox: () => client.get('/api/org/inbox', { schema: inboxResponseSchema }),
+    orgFeedback: (query) =>
+      client.get('/api/org/feedback', { schema: orgFeedbackResponseSchema, query: { ...query } }),
+    markFeedbackHandled: (feedbackId, body, idempotencyKey) =>
+      client.command(`/api/feedback/${seg(feedbackId)}/handled`, {
+        schema: markFeedbackHandledResponseSchema,
+        body: markFeedbackHandledRequestSchema.parse(body),
+        idempotent: true,
+        idempotencyKey,
+      }),
     integrations: () => client.get('/api/integrations', { schema: integrationsResponseSchema }),
     integrationProviders: () =>
       client.get('/api/integrations/providers', { schema: integrationProvidersResponseSchema }),

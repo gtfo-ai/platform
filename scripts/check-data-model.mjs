@@ -84,10 +84,7 @@ export const UNDOCUMENTED_TABLES = {};
  *
  * @type {Readonly<Record<string, string>>}
  */
-export const SPECIFIED_NOT_CREATED = {
-  feedback:
-    'specified and unbuilt: the page says the projection is owed to the reader that needs one (WP-15i), and `feedback.received` in the event log is its persistence until then',
-};
+export const SPECIFIED_NOT_CREATED = {};
 
 /** Removes `--` and block comments and the contents of single-quoted literals, keeping newlines. */
 export const withoutCommentsAndLiterals = (sql) => {

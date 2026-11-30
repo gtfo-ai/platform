@@ -43,6 +43,12 @@ export const queryKeys = {
   /** WP-159: the model list, under the org prefix so an `org` frame refreshes it. */
   orgModels: ['org', 'models'] as const,
   inbox: ['org', 'inbox'] as const,
+  /**
+   * S-32.2: the maintainers' feedback list, per `state`, under the org prefix so an `org` reset
+   * refreshes it; `orgFeedbackAll` is the prefix a mark invalidates.
+   */
+  orgFeedback: (state: 'unhandled' | 'all') => ['org', 'feedback', state] as const,
+  orgFeedbackAll: ['org', 'feedback'] as const,
   integrations: ['integrations'] as const,
   integrationProviders: ['integration-providers'] as const,
   integrationSetupGuide: (id: string) => ['integrations', id, 'setup-guide'] as const,
