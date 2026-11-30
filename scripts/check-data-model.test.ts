@@ -240,11 +240,9 @@ describe('the script in a repository built here', () => {
       'const MIGRATION_LOG_DDL = `create table platform_migrations (name text)`;\n',
     );
     write(root, `${MIGRATIONS_DIRECTORY}/0001_first.sql`, 'create table tasks (id uuid);\n');
-    write(
-      root,
-      DATA_MODEL_PAGE,
-      '- `tasks(id)`\n- `platform_migrations(name)`\n- `feedback(id)` — specified, unbuilt.\n',
-    );
+    // No specified-but-unbuilt entry: `SPECIFIED_NOT_CREATED` is empty since S-32.2 created
+    // `feedback`, so such an entry would be a page entry no migration creates.
+    write(root, DATA_MODEL_PAGE, '- `tasks(id)`\n- `platform_migrations(name)`\n');
     initScratchRepository(root, { author: FIXTURE_AUTHOR, initArgs: ['-b', 'main', '.'] });
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', 'fixture');
