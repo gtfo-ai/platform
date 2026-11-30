@@ -48,3 +48,6 @@ Visibility is a **focus filter, not a confidentiality boundary**. Anyone at `mem
 - `maintainer` is narrowed like `member`, because the owner exempted only admins. Recorded as **Q136**.
 - **Residual:** a pick that claims without assigning (a task held elsewhere, or an ask) runs on the person's machine, and its project may stay hidden on the web. The worker's local page still shows the run.
 - **Not covered:** outbound posts in a chat channel or tracker, an administrator's exports, and a worker's run-token calls about the run it holds. None of these is a person browsing.
+
+## Amendment 2026-11-30 — personal notifications about a person's own task (BD-036)
+A personal notification (BD-036) goes only to the task's owner, about that task. **Owning the task is the grant**: the send does not re-check the visible-project set. So an owner whose project hides again when the task becomes terminal is still told that their own task completed or was cancelled. The message carries that task only, and nothing of the project it belongs to. Add this to "Not covered": a personal notification is not a person browsing.

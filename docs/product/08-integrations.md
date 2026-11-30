@@ -45,6 +45,15 @@ Every provider declares: `type`, `config_schema` (with secret fields marked), `c
 - Answers/approvals from Slack are attributed to the Slack user mapped to a platform user (mapping by email). Unmapped users cannot answer or approve (Q10).
 - Agent has no Slack credentials; `ask_human` goes through the platform.
 
+### Personal notifications (BD-036, added 2026-11-30)
+The project channel above tells a team. A **personal notification** tells one person about **their own work**.
+- **Channels:** email (SMTP), a Telegram bot, Slack direct messages. An admin configures each one once under *Settings → Notification channels*, following that channel's setup guide, and checks it with *Send test*. A credential (SMTP password, bot token) is pasted once and is never shown again: the screen says *set* and when. To change it, paste a new one.
+- **Who:** the task's owner. A task with no owner tells nobody personally, and nobody is told about what they did themselves.
+- **What:** per person, per kind of message, per channel, under *Settings → Notifications*. **On** by default: *needs you* (escalation), *question*, *approval waiting*, *reminder*. **Off** by default: returned, completed, cancelled. Budget and maintenance messages stay in the project channel.
+- **Addresses:** email goes to the account's address once the person has verified it. Slack goes to the person's linked Slack account. Telegram goes to the chat the person connected by opening the platform's one-time *Connect Telegram* link. Each person has their own *Send test*.
+- **Text:** plain text, short, with a link to the task page. Ticket text is quoted, never formatted (BD-022).
+- **Not built:** per-person quiet hours, and telling maintainers about approvals on tasks they do not own (Q137).
+
 ### Sentry (Observability — errors)
 - Internal Integration token for the platform (`event:read`, `project:read`, `org:read`, `event:write` for resolve/comment); webhooks optional (issue created → create ticket → pipeline) as a later feature.
 - Bug tasks: the platform pre-fetches the linked issue's latest event (stack trace, breadcrumbs, release, frequency, first/last seen) into the Investigation context.
