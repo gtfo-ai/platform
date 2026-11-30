@@ -87,9 +87,9 @@ password is sent. There is no setting to turn either check off.
 3. `from_address` must be a sender SendGrid has verified: a **Single Sender** you verified, or an
    address on a domain you authenticated under **Settings → Sender Authentication**. SendGrid
    refuses mail from any other address. It is a real address, so it is never `apikey`.
-   `reply_to` is not checked this way: SendGrid verifies the sender's **From** address (its
-   verification email goes there) and treats *Reply To* only as where replies go, so a team inbox
-   that is not a verified sender can be the reply address.
+   Only that **From** address is verified: SendGrid's sender verification sends its email to the
+   From address and describes *Reply To* only as where replies go. So `reply_to` can be a team
+   inbox that is not itself a verified sender.
 4. Add `smtp.sendgrid.net` to `APP_INTEGRATION_HOSTS`.
 
 ## Send test

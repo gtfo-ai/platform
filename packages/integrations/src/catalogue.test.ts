@@ -290,6 +290,16 @@ describe('a provider’s configuration fields and its account-config check', () 
     expect(required('telegram')).toEqual(['bot_username']);
   });
 
+  it('lists the smtp channel’s optional reply_to as a string field, so the channel form shows it', () => {
+    const smtp = SHIPPED_PROVIDERS.find((entry) => entry.id === 'smtp');
+    expect(smtp?.configFields.find((field) => field.name === 'reply_to')).toEqual({
+      name: 'reply_to',
+      required: false,
+      kind: 'string',
+      choices: [],
+    });
+  });
+
   it('never lists a credential field as configuration', () => {
     for (const entry of SHIPPED_PROVIDERS) {
       const names = entry.configFields.map((field) => field.name);

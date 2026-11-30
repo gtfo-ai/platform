@@ -126,13 +126,14 @@ describe('the smtp channel’s reply_to, stored', () => {
     const items = (
       listed.json() as {
         items: {
-          config_fields: { name: string; required: boolean }[];
+          config_fields: { name: string; required: boolean; kind: string }[];
           channel: ChannelAnswer['channel'] | null;
         }[];
       }
     ).items;
     expect(items[0]?.config_fields.find((field) => field.name === 'reply_to')).toMatchObject({
       required: false,
+      kind: 'string',
     });
     expect(items[0]?.channel?.config.reply_to).toBe('support@example.test');
   });
