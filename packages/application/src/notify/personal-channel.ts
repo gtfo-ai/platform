@@ -29,6 +29,7 @@ import type {
   NotificationMessage,
   NotificationReceipt,
 } from '../ports/integrations/notification.js';
+import { NOTIFICATION_SEND_ACTION } from './channel-send.js';
 import type { PersonalReach, PersonalRecipient } from './personal-ports.js';
 
 /** The `integration_actions.action` of the *Send test* probe — the prober's own name. */
@@ -99,9 +100,6 @@ export const probeNotificationChannel = async (input: {
     throw error;
   }
 };
-
-/** The `integration_actions.action` of a personal message — mutating, so a shadow task's is `would_have`. */
-export const NOTIFICATION_SEND_ACTION = 'send_notification';
 
 /** What one send did: delivered, or what a shadow task's would have done. */
 export interface PersonalSendOutcome {

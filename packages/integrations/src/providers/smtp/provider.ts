@@ -168,6 +168,8 @@ export const createSmtpChannel = (options: SmtpChannelOptions): NotificationChan
       // TD-039 decision 8: the administrator's *Send test* is a real email to their own address.
       adminTest: 'send_to_self',
     }),
+    // An email address carries no workspace scope (S-31.5: the port's fail-closed declaration).
+    recipientScopeRefusal: async () => null,
     testConnection: async (): Promise<HealthProbe> => {
       const transport = transportOf();
       try {
