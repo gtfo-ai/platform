@@ -1401,8 +1401,9 @@ describe('rework', () => {
  * PROGRESS backlog 483 — found on the first local test (AUT-6820): a task parked in `needs_human`
  * at `ci_gate` could not be sent back to `implementation`. `return-to-stage` and `rework` answered
  * `illegal_transition: needs_human -> returned`, and `resume` then a return raced the stage
- * re-escalating. The task here is parked by the real loop: a red pipeline on a `ci_fix` bound of
- * one sends it back once and escalates it at the gate on the second red.
+ * re-escalating. The task here is parked by the real loop: a red pipeline sends it back once and
+ * escalates it at the gate on the second red — since S-32.1 as TD-040's ending (the head never
+ * moves), which the `ci_fix` bound of one would have reached too.
  */
 describe('a return out of needs_human (backlog 483)', () => {
   const redCi = {
@@ -1628,7 +1629,10 @@ describe('a return out of a gate’s escalation carries the gate’s last failur
     const harness = harnessWith({
       git: redCiWithLog as never,
       gitRedactor: exactSecretRedactor([{ name: 'fake_git_token', value: CI_SECRET }]),
-      settings: { config: { pipeline: { limits: { ci_fix_iterations: 1 } } } },
+      // A bound of 0 parks the task on the first red pipeline, through the loop, with the excerpt
+      // on the row. With a bound of 1 the second red would be TD-040's ending (S-32.1): the head
+      // never moves here, and that ending's row carries its reason, not the log.
+      settings: { config: { pipeline: { limits: { ci_fix_iterations: 0 } } } },
     });
     await harness.publish([ticketMatched()]);
     expect(taskOf(harness).task.state).toBe('needs_human');

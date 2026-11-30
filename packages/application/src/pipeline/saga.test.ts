@@ -3107,9 +3107,10 @@ describe('the CI gate', () => {
   /**
    * WP-60 review round 3 (the orchestrator's `verify:e2e`, `ci_fix` 2 where BD-008 says 3): one red
    * pipeline is **one** failure, whichever path sees it. Here its event settles the first round, and
-   * the poll then sees the same pipeline (the head never moves) at every later round. Counting
-   * observations made three of one pipeline and stopped the loop early; counting pipelines lets it
-   * run to BD-008's bound — which is what the e2e asserts on the poll path alone.
+   * the poll then sees the same pipeline (the head never moves) at the next round. Counting
+   * observations made three of one pipeline and stopped the loop on the streak; counting pipelines
+   * never does. Since TD-040 (S-32.1) the second round is a head the Developer did not change, so it
+   * stops there — with TD-040's reason, never the streak's, and before BD-008's bound.
    */
   it('counts one red pipeline once, whether its event or the poll settles the gate', async () => {
     let visible = false;
@@ -3155,12 +3156,14 @@ describe('the CI gate', () => {
     ]);
     const parked = taskOf(harness);
     expect(parked.task.state).toBe('needs_human');
-    expect(parked.task.iterationCounters.ci_fix).toBe(3);
+    expect(parked.task.iterationCounters.ci_fix).toBe(1);
     const escalation = harness
       .events()
       .filter((entry) => entry.type === 'task.escalated')
       .at(-1) as Extract<DomainEvent, { type: 'task.escalated' }>;
-    expect(escalation.payload.reason).toContain('ci_fix iteration limit of 3 reached');
+    expect(escalation.payload.reason).toBe(
+      'the same CI failure on a head the Developer did not change',
+    );
     expect(escalation.payload.reason).not.toContain('three times in a row');
   });
 

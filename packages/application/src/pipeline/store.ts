@@ -65,6 +65,7 @@ import type {
   TaskReviewThreads,
   TaskStageExitState,
   TaskStageOutcome,
+  TaskStageState,
   TicketRef,
   TicketSnapshot,
   TokenUsage,
@@ -1594,6 +1595,28 @@ export interface TaskRepository {
     stage: Slug,
     attempt: number,
   ): Promise<CiPendingRead | null>;
+  /**
+   * Attempt `attempt − 1` of `stage` — **the immediately preceding attempt, no other** — as TD-040's
+   * rule reads it (S-32.1), or `null` when there is no such row.
+   *
+   * It answers that row's signature, state and `returned_to` and, when the row closed `returned`,
+   * the newest attempt of its `returned_to` stage *T* that closed `completed` **strictly after** that
+   * row exited and **no later than** attempt `attempt` was entered (no upper bound while attempt
+   * `attempt` has no row) — the window ordered by the `clock_timestamp()` stamps (WP-55), the same
+   * comparators {@link lastReturnReason} uses. With it comes the `summary` of the `ImplementationNotes`
+   * a run of that *T* attempt produced (by `runs.task_stage_id`, the highest version), **as stored** —
+   * redacted at the write (TD-012) — or `null` when that attempt left none or its `summary` is not a
+   * string. Never `artifacts.latest`: a later attempt's notes are not what this attempt said.
+   *
+   * A narrow read beside {@link recentStageSignatures}, which keeps its signature and its code-review
+   * caller (TD-040 decision 4).
+   */
+  previousCiAttempt(
+    tx: Transaction,
+    taskId: Id,
+    stage: Slug,
+    attempt: number,
+  ): Promise<PreviousCiAttempt | null>;
   /** The last `limit` signatures at `stage`, oldest first — the order `hasIdenticalFailureStreak` wants. */
   recentStageSignatures(
     tx: Transaction,
@@ -1851,6 +1874,26 @@ export interface TakeOverRecord {
  * prompt's `return_feedback` marker announces as `truncated="true"` rather than as a line in the
  * body. `originalChars` is `null` for every reason nothing cut.
  */
+/**
+ * {@link TaskRepository.previousCiAttempt}'s answer: what attempt *n − 1* of a gate recorded, and
+ * whether its return's target completed before attempt *n* was entered (TD-040, S-32.1).
+ */
+export interface PreviousCiAttempt {
+  readonly attempt: number;
+  readonly signature: string | null;
+  readonly state: TaskStageState;
+  readonly returnedTo: Slug | null;
+  /**
+   * The newest attempt of {@link returnedTo} that closed `completed` inside the window, or `null`
+   * when none did (or the row is not a return).
+   */
+  readonly completedTarget: {
+    readonly attempt: number;
+    /** That attempt's `ImplementationNotes.summary`, as stored (redacted), or `null` when none. */
+    readonly notesSummary: string | null;
+  } | null;
+}
+
 export interface ReturnFeedback {
   readonly reason: string;
   readonly originalChars: number | null;

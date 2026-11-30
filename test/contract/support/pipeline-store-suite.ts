@@ -3338,6 +3338,194 @@ export const runPipelineStoreContract = (harness: PipelineStoreHarness): void =>
       });
     });
 
+    /**
+     * TD-040 decision 4 (S-32.1): the narrow read of attempt `n − 1` the CI gate's convergence asks
+     * before the streak — the same answer from both stores, ordered by the write stamps (WP-55).
+     */
+    describe('the CI attempt before this one (TD-040)', () => {
+      const SIGNATURE = `ci:failed:test:unit@${'b'.repeat(40)}`;
+      const enter = (taskId: Id, stage: string, attempt: number) =>
+        store.tasks.recordStageEntered(tx, { taskId, stage, attempt, causedByEventId: null });
+      const sign = (taskId: Id, attempt: number, signature = SIGNATURE) =>
+        store.tasks.recordStageSignature(tx, { taskId, stage: 'ci_gate', attempt, signature });
+      const close = (
+        taskId: Id,
+        stage: string,
+        attempt: number,
+        state: 'completed' | 'returned' | 'failed',
+      ) =>
+        store.tasks.recordStageExited(tx, {
+          taskId,
+          stage,
+          attempt,
+          state,
+          outcome: state === 'completed' ? 'approve' : state === 'returned' ? 'returned' : 'failed',
+          returnReason: state === 'completed' ? null : `the ${stage} attempt ${attempt} ended`,
+          returnedTo: state === 'returned' ? 'implementation' : null,
+        });
+      const developerRun = async (taskId: Id, attempt: number) => {
+        const runId = nextId();
+        await store.runs.insert(tx, {
+          id: runId,
+          taskId,
+          projectId,
+          stage: 'implementation',
+          role: 'developer',
+          mode: 'normal',
+          attempt,
+          model: 'claude-opus-5',
+          effort: 'medium',
+          promptVersion: 'basic@1+developer',
+          systemPrompt: null,
+          userPrompt: null,
+          redactionCount: 0,
+          contextPack: null,
+          settings: null,
+          reserveUsd: null,
+          promptsWithheld: null,
+          providerMode: 'api',
+          status: 'running',
+          terminalReason: null,
+          sessionId: null,
+          numTurns: 0,
+          usage: null,
+          cost: null,
+          wallMs: 0,
+          createdAt: '2026-06-01T09:00:00.000Z',
+          startedAt: '2026-06-01T09:00:01.000Z',
+        });
+        return runId;
+      };
+      const notes = (taskId: Id, version: number, runId: Id, summary: unknown) =>
+        store.artifacts.insert(tx, {
+          id: nextId(),
+          taskId,
+          type: 'ImplementationNotes',
+          version,
+          markdown: null,
+          data: { summary, deviations_from_plan: [] } as never,
+          schemaVersion: '1',
+          producedByRunId: runId,
+          redactionCount: 0,
+          createdAt: '2026-06-01T09:00:02.000Z',
+        });
+
+      it('answers attempt n − 1, the Implementation attempt completed in between and its own notes', async () => {
+        const stored = task();
+        await store.tasks.insert(tx, stored);
+        const id = stored.task.id;
+        await enter(id, 'implementation', 1);
+        await notes(id, 1, await developerRun(id, 1), 'the first attempt');
+        await close(id, 'implementation', 1, 'completed');
+        await enter(id, 'ci_gate', 1);
+        await sign(id, 1);
+        await close(id, 'ci_gate', 1, 'returned');
+        await enter(id, 'implementation', 2);
+        const second = await developerRun(id, 2);
+        await notes(id, 2, second, 'an older version of the second attempt');
+        await notes(id, 3, second, 'only a person can fix the registry permission');
+        await close(id, 'implementation', 2, 'completed');
+        await enter(id, 'ci_gate', 2);
+
+        expect(await store.tasks.previousCiAttempt(tx, id, 'ci_gate', 2)).toEqual({
+          attempt: 1,
+          signature: SIGNATURE,
+          state: 'returned',
+          returnedTo: 'implementation',
+          completedTarget: {
+            attempt: 2,
+            notesSummary: 'only a person can fix the registry permission',
+          },
+        });
+        // No attempt 0, and no row for another stage's attempts.
+        expect(await store.tasks.previousCiAttempt(tx, id, 'ci_gate', 1)).toBeNull();
+        expect(await store.tasks.previousCiAttempt(tx, id, 'rebase_gate', 2)).toBeNull();
+      });
+
+      it('answers no completed target when the Implementation attempt in between did not complete', async () => {
+        const stored = task();
+        await store.tasks.insert(tx, stored);
+        const id = stored.task.id;
+        await enter(id, 'ci_gate', 1);
+        await sign(id, 1);
+        await close(id, 'ci_gate', 1, 'returned');
+        await enter(id, 'implementation', 2);
+        await close(id, 'implementation', 2, 'failed');
+        // A person's hand-back at the gate: no Implementation attempt completed in the window.
+        await enter(id, 'ci_gate', 2);
+        expect(await store.tasks.previousCiAttempt(tx, id, 'ci_gate', 2)).toMatchObject({
+          attempt: 1,
+          state: 'returned',
+          completedTarget: null,
+        });
+      });
+
+      it('never counts an Implementation attempt that completed before attempt n − 1 exited', async () => {
+        const stored = task();
+        await store.tasks.insert(tx, stored);
+        const id = stored.task.id;
+        await enter(id, 'implementation', 1);
+        await close(id, 'implementation', 1, 'completed');
+        await enter(id, 'ci_gate', 1);
+        await sign(id, 1);
+        await close(id, 'ci_gate', 1, 'returned');
+        await enter(id, 'ci_gate', 2);
+        expect(
+          (await store.tasks.previousCiAttempt(tx, id, 'ci_gate', 2))?.completedTarget,
+        ).toBeNull();
+      });
+
+      it('never counts one completed after attempt n was entered', async () => {
+        const stored = task();
+        await store.tasks.insert(tx, stored);
+        const id = stored.task.id;
+        await enter(id, 'ci_gate', 1);
+        await sign(id, 1);
+        await close(id, 'ci_gate', 1, 'returned');
+        await enter(id, 'ci_gate', 2);
+        await enter(id, 'implementation', 2);
+        await close(id, 'implementation', 2, 'completed');
+        expect(
+          (await store.tasks.previousCiAttempt(tx, id, 'ci_gate', 2))?.completedTarget,
+        ).toBeNull();
+      });
+
+      it('answers a parked attempt n − 1 as it closed, with no target, and no notes for a summary that is not text', async () => {
+        const stored = task();
+        await store.tasks.insert(tx, stored);
+        const id = stored.task.id;
+        await enter(id, 'ci_gate', 1);
+        await sign(id, 1);
+        await store.tasks.closeOpenStage(tx, {
+          taskId: id,
+          stage: 'ci_gate',
+          attempt: 1,
+          outcome: 'converged',
+          reason: 'the same CI failure on a head the Developer did not change',
+        });
+        await enter(id, 'ci_gate', 2);
+        expect(await store.tasks.previousCiAttempt(tx, id, 'ci_gate', 2)).toEqual({
+          attempt: 1,
+          signature: SIGNATURE,
+          state: 'failed',
+          returnedTo: null,
+          completedTarget: null,
+        });
+
+        // A return whose target completed with notes that carry no string summary.
+        await sign(id, 2);
+        await close(id, 'ci_gate', 2, 'returned');
+        await enter(id, 'implementation', 3);
+        await notes(id, 1, await developerRun(id, 3), 42);
+        await close(id, 'implementation', 3, 'completed');
+        await enter(id, 'ci_gate', 3);
+        expect(await store.tasks.previousCiAttempt(tx, id, 'ci_gate', 3)).toMatchObject({
+          attempt: 2,
+          completedTarget: { attempt: 3, notesSummary: null },
+        });
+      });
+    });
+
     describe('artifacts', () => {
       it('versions each type independently and never overwrites', async () => {
         const stored = task();

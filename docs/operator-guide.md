@@ -1054,7 +1054,10 @@ job token allowlist to admit the pulling project
 ([GitLab: CI/CD job token](https://docs.gitlab.com/ci/jobs/ci_job_token/)). Suppose a pipeline pulls a base
 image, a package or a template from **another** project, and works in a person's pipeline because that person
 is a member there. On an agent's push it then fails with `insufficient_scope` or `403`, because the agent's
-identity is not a member of that project. The platform's CI gate reports the failure. The repository cannot
+identity is not a member of that project. The platform's CI gate reports the failure. Since S-32.1 it
+escalates such a failure after one Developer attempt that changes nothing: the same jobs failing on the same
+head park the task in *Needs human* at once, and the brief asks you to re-run the pipeline or push a fix before
+you retry the CI gate (TD-040). The repository cannot
 fix it, so check the other project's job token allowlist and give the pipeline's identity access in GitLab:
 
 - **A project access token's bot cannot be given that access.** Its bot user is a member of its own project

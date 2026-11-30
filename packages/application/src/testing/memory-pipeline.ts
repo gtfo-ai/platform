@@ -1840,6 +1840,67 @@ export const createMemoryPipelineStore = (
       const value = previous?.ciPendingRead ?? null;
       return value === null ? null : ciPendingReadSchema.parse(value);
     },
+    previousCiAttempt: async (_tx, taskId, stage, attempt) => {
+      // The SQL store's statement, over the write sequence where the SQL uses `clock_timestamp()`.
+      const previous = stages.find(
+        (row) => row.taskId === taskId && row.stage === stage && row.attempt === attempt - 1,
+      );
+      if (previous === undefined) {
+        return null;
+      }
+      const current = stages.find(
+        (row) => row.taskId === taskId && row.stage === stage && row.attempt === attempt,
+      )?.enteredAt;
+      const exited = previous.exitedAt;
+      const target =
+        previous.state !== 'returned' || previous.returnedTo === null || exited === null
+          ? undefined
+          : stages
+              .filter(
+                (row) =>
+                  row.taskId === taskId &&
+                  row.stage === previous.returnedTo &&
+                  row.state === 'completed' &&
+                  row.exitedAt !== null &&
+                  row.exitedAt > exited &&
+                  (current === undefined || row.exitedAt <= current),
+              )
+              .sort((a, b) => (b.exitedAt ?? 0) - (a.exitedAt ?? 0) || b.attempt - a.attempt)[0];
+      const producers =
+        target === undefined
+          ? []
+          : [...runs.values()]
+              .filter(
+                (run) =>
+                  run.taskId === taskId &&
+                  run.stage === target.stage &&
+                  run.attempt === target.attempt,
+              )
+              .map((run) => run.id);
+      const notes = artifacts
+        .filter(
+          (artifact) =>
+            artifact.taskId === taskId &&
+            artifact.type === 'ImplementationNotes' &&
+            artifact.producedByRunId !== null &&
+            producers.includes(artifact.producedByRunId),
+        )
+        .sort((a, b) => b.version - a.version)[0];
+      const data = notes?.data;
+      const field =
+        typeof data === 'object' && data !== null && !Array.isArray(data)
+          ? (data as { readonly summary?: unknown }).summary
+          : undefined;
+      const summary = typeof field === 'string' ? field : null;
+      return {
+        attempt: previous.attempt,
+        signature: previous.signature,
+        state: previous.state,
+        returnedTo: previous.returnedTo,
+        completedTarget:
+          target === undefined ? null : { attempt: target.attempt, notesSummary: summary },
+      };
+    },
     recentStageSignatures: async (_tx, taskId, stage, limit) =>
       stages
         .filter((row) => row.taskId === taskId && row.stage === stage && row.signature !== null)

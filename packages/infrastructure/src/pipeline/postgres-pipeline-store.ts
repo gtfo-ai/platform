@@ -2083,6 +2083,70 @@ export const createPostgresPipelineStore = (
       return value === null ? null : ciPendingReadSchema.parse(value);
     },
 
+    /**
+     * The port's docblock has the rule (TD-040 decision 4); this is its one statement. `previous` is
+     * attempt `n − 1`'s row, `current` attempt `n`'s entry, and the lateral `target` the newest
+     * `completed` attempt of the row's `returned_to` stage that closed in between — with the
+     * `ImplementationNotes.summary` a run of it produced, read as stored.
+     */
+    previousCiAttempt: async (tx, taskId, stage, attempt) => {
+      const { rows } = await sqlOf(tx).query<{
+        attempt: number;
+        signature: string | null;
+        state: string;
+        returned_to: string | null;
+        target_attempt: number | null;
+        notes_summary: string | null;
+      }>(
+        `with current as (
+           select max(entered_at) as at
+             from task_stages
+            where task_id = $1 and stage = $2 and attempt = $3
+         )
+         select p.attempt, p.signature, p.state, p.returned_to,
+                t.attempt as target_attempt, t.notes_summary
+           from task_stages p
+          cross join current
+           left join lateral (
+             select c.attempt,
+                    (select case when jsonb_typeof(a.data -> 'summary') = 'string'
+                                 then a.data ->> 'summary' end
+                       from artifacts a
+                       join runs ru on ru.id = a.produced_by_run_id
+                      where ru.task_stage_id = c.id and a.task_id = c.task_id
+                        and a.type = 'ImplementationNotes'
+                      order by a.version desc
+                      limit 1) as notes_summary
+               from task_stages c
+              where c.task_id = p.task_id and c.stage = p.returned_to
+                and p.state = 'returned' and p.exited_at is not null
+                and c.state = 'completed' and c.exited_at is not null
+                and c.exited_at > p.exited_at
+                and (current.at is null or c.exited_at <= current.at)
+              order by c.exited_at desc, c.attempt desc
+              limit 1
+           ) t on true
+          where p.task_id = $1 and p.stage = $2 and p.attempt = $3 - 1
+          order by p.entered_at desc
+          limit 1`,
+        [taskId, stage, attempt],
+      );
+      const row = rows[0];
+      if (row === undefined) {
+        return null;
+      }
+      return {
+        attempt: row.attempt,
+        signature: row.signature,
+        state: taskStageStateSchema.parse(row.state),
+        returnedTo: row.returned_to as Slug | null,
+        completedTarget:
+          row.target_attempt === null
+            ? null
+            : { attempt: row.target_attempt, notesSummary: row.notes_summary },
+      };
+    },
+
     recentStageSignatures: async (tx, taskId, stage, limit) => {
       const { rows } = await sqlOf(tx).query<{ signature: string }>(
         `select signature from task_stages

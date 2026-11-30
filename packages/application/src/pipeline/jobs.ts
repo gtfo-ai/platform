@@ -81,6 +81,7 @@ import {
   isUnchangedHeldRetry,
 } from './ci-pending-read.js';
 import { enqueueCiPlays } from './ci-play.js';
+import { unchangedHeadEscalation } from './ci-unchanged-head.js';
 import {
   ciWaitBrief,
   ciWaitCeilingMinutes,
@@ -1928,8 +1929,9 @@ const settle = async (
 /**
  * product/04 S4: *"Three identical failures in a row stop the loop early."* — moved here from the
  * saga's `ci.pipeline.finished` handler at WP-60 review round 2, so it holds on both settlement
- * paths. Records this failure's signature and answers the escalation when it completes a streak of
- * three, or `null` to settle normally.
+ * paths. Records this failure's signature and answers the escalation when the same failure came
+ * back on a head the Developer did not change (TD-040, `ci-unchanged-head.ts`) or completes a
+ * streak of three, or `null` to settle normally. Both escalations close the row `converged`.
  */
 const ciConvergence = async (
   options: TaskTransactionOptions,
@@ -1948,12 +1950,25 @@ const ciConvergence = async (
     stage,
     CONVERGENCE_LOOKBACK,
   );
+  const attempt = stored.task.stageAttempts[stage] ?? 1;
   await options.store.tasks.recordStageSignature(scope.tx, {
     taskId: stored.task.id,
     stage,
-    attempt: stored.task.stageAttempts[stage] ?? 1,
+    attempt,
     signature,
   });
+  /**
+   * TD-040 (S-32.1), checked before the streak: the same failure as attempt `n − 1` returned with,
+   * after its return's target completed in between, is a head the Developer did not change — another
+   * round can only re-read the same pipeline. One narrow read in this transaction; no provider call.
+   */
+  const unchanged = unchangedHeadEscalation(
+    await options.store.tasks.previousCiAttempt(scope.tx, stored.task.id, stage, attempt),
+    signature,
+  );
+  if (unchanged !== null) {
+    return unchanged;
+  }
   // One pipeline counts once (WP-60 review round 3): consecutive observations of the same pipeline
   // — the poll and its event, or two polls of a head nobody moved — collapse into one failure, so
   // "three in a row" means three pipelines, whichever path settled each.

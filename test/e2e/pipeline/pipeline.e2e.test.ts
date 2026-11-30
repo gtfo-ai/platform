@@ -331,7 +331,14 @@ describe('BD-003: the instance audits its own outbound calls (WP-15b)', () => {
 });
 
 describe('when the merge request’s pipeline is red', () => {
-  it('sends the task back to implementation and parks it, never reaching code review', async () => {
+  /**
+   * The fake CI keeps answering one failed pipeline on a head nobody moves, and the scripted
+   * Developer pushes nothing — TD-040's case (S-32.1): the gate returns once, the Developer's one
+   * round changes nothing, and the second identical failure parks the task at once (`converged`)
+   * instead of spending the rest of `ci_fix`. The three-in-a-row streak is the unit tier's case,
+   * because it needs a head that moves.
+   */
+  it('sends the task back to implementation once and parks it when the head did not change, never reaching code review', async () => {
     // The gate that matters most, on the real path: `ci_gate` is a builtin, so the stage job polls
     // the provider whatever the template's `on` says. A failure branch that fell open here would
     // advance a task to code review on red CI — which is why this drives the fake provider's
@@ -356,19 +363,32 @@ describe('when the merge request’s pipeline is red', () => {
 
     const parked = await pipeline.settle('needs_human', (task) => task.state === 'needs_human');
     expect(parked.current_stage).toBe('ci_gate');
-    // BD-008 bounds the loop at 3, and the counter never passes its limit.
-    expect(parked.iteration_counters.ci_fix).toBe(3);
+    // TD-040: one round spent by the first failure's return, none by the second.
+    expect(parked.iteration_counters.ci_fix).toBe(1);
     // The guard, stated as the thing a human would notice if it failed open.
     expect(pipeline.specs.map((spec) => spec.stage)).not.toContain('code_review');
-    expect(pipeline.specs.filter((spec) => spec.stage === 'implementation')).toHaveLength(4);
+    // The first Developer run, and the one round the return bought: no more.
+    expect(pipeline.specs.filter((spec) => spec.stage === 'implementation')).toHaveLength(2);
+    const gateRows = await pipeline.query<{ attempt: number; state: string; outcome: string }>(
+      `select attempt, state, outcome from task_stages
+        where task_id = $1 and stage = 'ci_gate' order by attempt`,
+      [parked.id],
+    );
+    expect(gateRows.map((row) => [row.attempt, row.state])).toEqual([
+      [1, 'returned'],
+      [2, 'failed'],
+    ]);
+    expect(gateRows[1]?.outcome).toBe('converged');
 
     const events = await pipeline.events();
     const escalated = events.find((event) => event.type === 'task.escalated');
-    const reason = (escalated?.payload as { reason?: string } | undefined)?.reason ?? '';
-    expect(reason).toContain('ci_fix iteration limit of 3 reached');
-    // The gate's `detail` is what the human is given: the failing job's name, carried all the way
-    // from the provider to the escalation — and since WP-81 (Q55 closed) its log excerpt too.
-    expect(reason).toContain('test:unit');
+    const payload = (escalated?.payload ?? {}) as { reason?: string; blocker_brief?: string };
+    expect(payload.reason).toBe('the same CI failure on a head the Developer did not change');
+    // The brief names the failing job and quotes the Developer's stored summary after the
+    // platform's own words.
+    expect(payload.blocker_brief).toContain('with the same jobs as before (test:unit)');
+    expect(payload.blocker_brief).toContain('Summed the invoice model in the footer.');
+    expect(payload.blocker_brief).not.toContain(GIT_BINDING_TOKEN);
     expect(events.map((event) => event.type)).not.toContain('task.completed');
 
     /*
@@ -481,7 +501,7 @@ describe('when the merge request’s pipeline is red', () => {
    * the task page calls. Until backlog 483 it answered `409 illegal_transition`. What is asserted
    * is the effect, not the answer: the next Developer run is given the person's words inside its
    * `return_feedback` block, a human round is spent, one `human_actions` row is written — and,
-   * because CI is still red and `ci_fix` is spent, BD-008 parks the task again rather than looping.
+   * because CI is still red on a head nobody moved, the gate parks the task again rather than looping.
    *
    * **WP-152 (backlog 491), on the same path:** the task page reads the parked gate's failure as a
    * length (`gate_feedback`), the return leaves the box at its default, and the run is given **two**
@@ -495,6 +515,10 @@ describe('when the merge request’s pipeline is red', () => {
       label: 'feature-ci-red-return',
       tickets: TICKETS,
       ciStatus: 'failed',
+      // A bound of 0 parks the task on the first red pipeline through the loop, so the gate's row
+      // holds the log excerpt a person's return attaches. With the default bound the second red is
+      // TD-040's ending (S-32.1: the head never moves here), whose row holds its reason instead.
+      config: { version: 1, pipeline: { limits: { ci_fix_iterations: 0 } } },
     });
     harness = pipeline;
     await pipeline.publish([ticketMatched(pipeline, 'ACME-1', 'Story')]);
@@ -531,7 +555,9 @@ describe('when the merge request’s pipeline is red', () => {
       (task) => task.state === 'needs_human' && task.iteration_counters.human_rounds === 1,
     );
     expect(reparked.current_stage).toBe('ci_gate');
-    expect(reparked.iteration_counters.ci_fix).toBe(3);
+    // The run after the person's return pushed nothing either, so the gate parks it at once
+    // (TD-040) rather than spending `ci_fix`, whose bound here is 0.
+    expect(reparked.iteration_counters.ci_fix ?? 0).toBe(0);
     const implementation = pipeline.specs.filter((spec) => spec.stage === 'implementation');
     expect(implementation).toHaveLength(runsBefore + 1);
     const returned = readDataBlocks(implementation.at(-1)?.userPrompt ?? '').blocks.filter(

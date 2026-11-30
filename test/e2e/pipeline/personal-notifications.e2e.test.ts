@@ -145,7 +145,7 @@ describe('personal notifications through a composed instance (S-31.5)', () => {
       scenarios: featureScenarios,
       label: 'personal-escalation',
       tickets: [{ ...(TICKETS[0] as (typeof TICKETS)[number]), assignee: 'acct-a' }],
-      // A red pipeline: the CI fix loop spends its bound and the task escalates (BD-008).
+      // A red pipeline on a head nobody moves: the second identical failure escalates (TD-040).
       ciStatus: 'failed',
       config: { version: 1 },
     });
