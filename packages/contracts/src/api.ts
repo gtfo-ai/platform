@@ -780,6 +780,8 @@ export const telegramLinkIssuedSchema = z.strictObject({
   /** `https://t.me/<bot>?start=<token>` — opened by the person, in their own browser. */
   url: urlSchema,
   expires_at: isoDateTimeSchema,
+});
+
 // ── A person's quiet hours (BD-036's amendment item 3, TD-039 amendment B, S-31.6) ─
 
 /**
