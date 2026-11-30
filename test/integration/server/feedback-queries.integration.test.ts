@@ -64,7 +64,13 @@ let drizzled: ReturnType<typeof drizzle<typeof db.schema>>;
 let caller: { userId: string; role: UserRole } | null = null;
 const projects = { a: '', b: '', c: '' };
 const feedbackIds = { a1: '', a2: '', b1: '', c1: '' };
-const people = { member: '', projectMaintainer: '', narrowedMaintainer: '', admin: '' };
+const people = {
+  member: '',
+  projectMaintainer: '',
+  projectMember: '',
+  narrowedMaintainer: '',
+  admin: '',
+};
 let counter = 0;
 
 const one = async <R extends Record<string, unknown>>(text: string, values: unknown[]) =>
@@ -129,6 +135,12 @@ beforeAll(async () => {
     [people.narrowedMaintainer, 'f'.repeat(64), [projects.a]],
   );
   people.admin = await user('admin');
+  // An org `member` whose membership in B is `member`: B is visible, the role there is not enough.
+  people.projectMember = await user('member');
+  await pool.query(
+    "insert into project_members (project_id, user_id, role) values ($1, $2, 'member')",
+    [projects.b, people.projectMember],
+  );
 
   feedbackIds.a1 = await seedFeedback(projects.a, 'A, the older one.', 30);
   feedbackIds.a2 = await seedFeedback(projects.a, 'A, the newer one.', 10);
@@ -212,6 +224,21 @@ describe('GET /api/org/feedback — visibility × the effective role, in SQL', (
     expect(page.items[0]?.author_name).toBe('Person 1');
     expect(page.unhandled_total).toBe(1);
     expect(page.covers_projects).toBe(true);
+  });
+
+  it('a member whose membership in a project is `member` reads nothing of it', async () => {
+    as(people.projectMember, 'member');
+    const page = await list('?state=all');
+    expect(page.items).toEqual([]);
+    expect(page.unhandled_total).toBe(0);
+    expect(page.covers_projects).toBe(false);
+  });
+
+  it('a visible project_id where the caller is below maintainer answers 200 with no rows', async () => {
+    as(people.projectMember, 'member');
+    const page = await list(`?state=all&project_id=${projects.b}`);
+    expect(page.items).toEqual([]);
+    expect(page.unhandled_total).toBe(0);
   });
 
   it('an organisation maintainer narrowed by BD-035 reads only the visible project', async () => {
@@ -313,6 +340,13 @@ describe('POST /api/feedback/:feedback_id/handled — the mark and its audit row
     expect(hidden.body.replaceAll(feedbackIds.b1, '<id>')).toBe(
       missing.body.replaceAll(MISSING, '<id>'),
     );
+    expect(await auditRows(feedbackIds.b1)).toEqual([]);
+  });
+
+  it('refuses a `member` membership in the row’s project with 403', async () => {
+    as(people.projectMember, 'member');
+    const response = await mark(feedbackIds.b1, 'project-member-1');
+    expect(response.statusCode).toBe(403);
     expect(await auditRows(feedbackIds.b1)).toEqual([]);
   });
 
