@@ -12,6 +12,10 @@
  * (`ui/markdown.tsx`) as React elements, never HTML (BD-022). *Send test* asks the provider whether
  * the credential works; its answer is the provider's text, redacted on the server, shown as text.
  *
+ * A setting is labelled by its field name unless {@link CONFIG_FIELD_WORDS} gives it words of its own
+ * (the SMTP channel's optional `reply_to`); an optional field left empty on a saved channel is sent
+ * as `remove`, so clearing it deletes it.
+ *
  * A lazy chunk of its own, like *Your accounts*: the markdown reader stays out of the settings chunk.
  */
 import type { NotificationChannel, NotificationChannelProvider } from '@platform/contracts';
@@ -70,6 +74,19 @@ export const NOTIFICATION_CHANNEL_WORDS = {
   removedHint: (at: string): string =>
     `Removed ${formatDateTime(at)}: its credentials are destroyed and nobody is told through it.`,
 } as const;
+
+/**
+ * A label and a one-line hint for a configuration field whose name alone does not say what it does;
+ * any other field is labelled by its name.
+ */
+export const CONFIG_FIELD_WORDS: Readonly<
+  Record<string, { readonly label: string; readonly hint: string }>
+> = {
+  reply_to: {
+    label: 'Reply-To address',
+    hint: 'Optional. Where a reply to these emails goes, for example a team inbox; the platform never reads replies.',
+  },
+};
 
 /** The form's text values, by config field. */
 type ConfigDraft = Record<string, string>;
@@ -229,18 +246,22 @@ const ChannelCard = ({
             className="flex flex-col gap-3"
             onSubmit={submit}
           >
-            {fields.map((field) => (
-              <Field
-                key={field.name}
-                label={field.name}
-                name={field.name}
-                required={field.required}
-                value={config[field.name] ?? ''}
-                onChange={(event) => {
-                  setConfig((draft) => ({ ...draft, [field.name]: event.target.value }));
-                }}
-              />
-            ))}
+            {fields.map((field) => {
+              const words = CONFIG_FIELD_WORDS[field.name];
+              return (
+                <Field
+                  key={field.name}
+                  label={words?.label ?? field.name}
+                  {...(words === undefined ? {} : { hint: words.hint })}
+                  name={field.name}
+                  required={field.required}
+                  value={config[field.name] ?? ''}
+                  onChange={(event) => {
+                    setConfig((draft) => ({ ...draft, [field.name]: event.target.value }));
+                  }}
+                />
+              );
+            })}
             {provider.secret_fields.map((field) => {
               const state = channel?.secrets[field];
               return (

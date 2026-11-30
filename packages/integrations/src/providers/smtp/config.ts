@@ -15,6 +15,12 @@
  * configuration: it is shown back to the administrator, and it is still on the redactor's list in
  * its base64 form because AUTH LOGIN puts it on the wire that way (decision 7, `redaction.ts`).
  *
+ * `reply_to` is optional configuration too (the owner's request of 2026-11-30): one plain address
+ * that every email of the channel names in its `Reply-To` header, so a person's reply reaches — say
+ * — a team inbox while `From` stays the provider's verified sender. The platform never reads a
+ * reply; absent, no `Reply-To` header is written. A field left out of a `PATCH` keeps its value and
+ * `remove: ['reply_to']` deletes it.
+ *
  * **No refinement here reads `password`** — `catalogue.ts`'s `withoutCredentials` rebuilds this
  * schema without it and carries every refinement over, so one that read it would refuse every
  * account document.
@@ -53,6 +59,8 @@ export const smtpConfigSchema = z.strictObject({
   from_address: smtpAddressSchema,
   /** The `From` display name — a template value, stripped of controls and bounded at send. */
   from_name: z.string().min(1).max(120).default('Agentic'),
+  /** The `Reply-To` address — optional, one plain address like `from_address`; never a credential. */
+  reply_to: smtpAddressSchema.optional(),
   /** The credential: sealed into `secrets`, never stored in `config` (BD-036 decision 3). */
   password: z
     .string()

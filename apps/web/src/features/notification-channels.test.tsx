@@ -2,7 +2,8 @@
  * *Settings → Notification channels* (S-31.1, acceptance 6), driven through `createApp` with a fake
  * server: one card per shipped provider with *set* and when, a password field that is never
  * pre-filled and is cleared after the answer (success **and** refusal), a saved channel's empty
- * credential field sent as *keep* (omitted), and the setup guide one click away, rendered as text.
+ * credential field sent as *keep* (omitted), the optional *Reply-To address* with its hint (set,
+ * and cleared as `remove`), and the setup guide one click away, rendered as text.
  */
 import type {
   NotificationChannel,
@@ -13,7 +14,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app/app.js';
-import { NOTIFICATION_CHANNEL_WORDS } from './notification-channels.js';
+import { CONFIG_FIELD_WORDS, NOTIFICATION_CHANNEL_WORDS } from './notification-channels.js';
 
 const ADMIN = '00000000-0000-4000-8000-000000000001';
 const CHANNEL = '00000000-0000-4000-8000-0000000000d1';
@@ -43,6 +44,7 @@ const provider = (saved: NotificationChannel | null): NotificationChannelProvide
   secret_fields: ['password'],
   config_fields: [
     { name: 'host', required: true, account_only: false, kind: 'string', choices: [] },
+    { name: 'reply_to', required: false, account_only: false, kind: 'string', choices: [] },
   ],
   channel: saved,
 });
@@ -190,6 +192,48 @@ describe('Settings → Notification channels', () => {
     await user.click(within(card).getByRole('button', { name: NOTIFICATION_CHANNEL_WORDS.save }));
     await screen.findByText(NOTIFICATION_CHANNEL_WORDS.saved);
     expect(world.patches).toEqual([{ config: { host: 'smtp.example.test' } }]);
+  });
+
+  it('offers an optional Reply-To address with its hint, and sends it when it is filled in', async () => {
+    const { user, card } = await open();
+    const replyTo = within(card).getByLabelText(
+      CONFIG_FIELD_WORDS.reply_to?.label ?? '',
+    ) as HTMLInputElement;
+    expect(replyTo.required).toBe(false);
+    expect(replyTo.value).toBe('');
+    const hintId = replyTo.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(hintId)?.textContent).toBe(CONFIG_FIELD_WORDS.reply_to?.hint);
+    // A field with no words of its own is still labelled by its name.
+    expect(within(card).getByLabelText('host')).toBeTruthy();
+    await user.type(within(card).getByLabelText('host'), 'mail.example.test');
+    await user.type(replyTo, 'support@example.test');
+    await user.type(passwordOf(card), PASTED);
+    await user.click(within(card).getByRole('button', { name: NOTIFICATION_CHANNEL_WORDS.save }));
+    await screen.findByText(NOTIFICATION_CHANNEL_WORDS.saved);
+    expect(world.creates).toEqual([
+      {
+        provider: 'fake-notification',
+        config: { host: 'mail.example.test', reply_to: 'support@example.test' },
+        secrets: { password: PASTED },
+      },
+    ]);
+  });
+
+  it('removes a saved Reply-To address when its field is cleared', async () => {
+    world.saved = channel({
+      config: { host: 'mail.example.test', reply_to: 'support@example.test' },
+    });
+    const { user, card } = await open();
+    const replyTo = within(card).getByLabelText(
+      CONFIG_FIELD_WORDS.reply_to?.label ?? '',
+    ) as HTMLInputElement;
+    expect(replyTo.value).toBe('support@example.test');
+    await user.clear(replyTo);
+    await user.click(within(card).getByRole('button', { name: NOTIFICATION_CHANNEL_WORDS.save }));
+    await screen.findByText(NOTIFICATION_CHANNEL_WORDS.saved);
+    expect(world.patches).toEqual([
+      { config: { host: 'mail.example.test' }, remove: ['reply_to'] },
+    ]);
   });
 
   it('opens the setup guide in one click and renders its markup as text', async () => {

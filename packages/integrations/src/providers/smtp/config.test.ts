@@ -3,7 +3,12 @@
  * acceptance 1): no plaintext session has a spelling, and every TLS guarantee is a constant.
  */
 import { describe, expect, it } from 'vitest';
-import { SMTP_TIMEOUTS, smtpConfigSchema, smtpTransportOptions } from './config.js';
+import {
+  SMTP_TIMEOUTS,
+  smtpConfigSchema,
+  smtpSecretFields,
+  smtpTransportOptions,
+} from './config.js';
 
 const VALID = {
   host: 'smtp.example.test',
@@ -74,6 +79,39 @@ describe('the smtp configuration schema', () => {
     expect(refusedAt({ ...VALID, from_address: 'Agentic <a@example.test>' })).toEqual([
       'from_address',
     ]);
+  });
+});
+
+describe('reply_to — the optional Reply-To address', () => {
+  it('is absent by default, and is configuration rather than a credential', () => {
+    expect(smtpConfigSchema.parse(VALID)).not.toHaveProperty('reply_to');
+    expect(smtpSecretFields).not.toContain('reply_to');
+  });
+
+  it('accepts one plain address', () => {
+    expect(refusedAt({ ...VALID, reply_to: 'support@example.test' })).toEqual([]);
+    expect(smtpConfigSchema.parse({ ...VALID, reply_to: 'support@example.test' }).reply_to).toBe(
+      'support@example.test',
+    );
+  });
+
+  it('refuses CR/LF, controls, a list, a display name and a value past 254 characters', () => {
+    for (const reply_to of [
+      'support@example.test\r\nBcc: victim@example.test',
+      'support@example.test\nBcc: victim@example.test',
+      'support@example.test\u0000',
+      '\u001bsupport@example.test',
+      'a@example.test, b@example.test',
+      'a@example.test;b@example.test',
+      'Support <support@example.test>',
+      '"Support" support@example.test',
+      'support@example.test (comment)',
+      `${'a'.repeat(250)}@example.test`,
+      '',
+      42,
+    ]) {
+      expect(refusedAt({ ...VALID, reply_to }), JSON.stringify(reply_to)).toEqual(['reply_to']);
+    }
   });
 });
 

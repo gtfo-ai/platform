@@ -218,6 +218,7 @@ export const createSmtpChannel = (options: SmtpChannelOptions): NotificationChan
         raw = await composeSmtpMessage({
           from: { name: config.from_name, address: config.from_address },
           to: parsed.data.recipient,
+          ...(config.reply_to === undefined ? {} : { replyTo: config.reply_to }),
           subject: parsed.data.subject,
           text: parsed.data.text,
         });

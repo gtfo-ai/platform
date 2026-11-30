@@ -1,7 +1,8 @@
 /**
  * What the `smtp` channel composes (TD-039 decision 6, S-31.2 acceptance 2): header values lose CR,
  * LF and every C0/C1 control and are bounded — a property over hostile titles — and the message is
- * one `text/plain; charset=utf-8` part to one address, read back before it is sent.
+ * one `text/plain; charset=utf-8` part to one address, read back before it is sent. `Reply-To` is
+ * written only when the channel names one, as exactly that one address.
  */
 import fc from 'fast-check';
 import MailComposer from 'nodemailer/lib/mail-composer';
@@ -74,7 +75,7 @@ describe('headerValue', () => {
 });
 
 describe('composeSmtpMessage', () => {
-  it('writes exactly the eight headers, whatever a hostile title or display name holds (property)', async () => {
+  it('writes exactly the eight headers — no Reply-To unless one is configured — whatever a hostile title or display name holds (property)', async () => {
     await fc.assert(
       fc.asyncProperty(hostileTitle, hostileTitle, async (subject, name) => {
         const raw = await composeSmtpMessage({
@@ -92,6 +93,72 @@ describe('composeSmtpMessage', () => {
       }),
       { numRuns: 60 },
     );
+  });
+
+  it('writes one Reply-To with the configured address, whatever a hostile title or name holds (property)', async () => {
+    await fc.assert(
+      fc.asyncProperty(hostileTitle, hostileTitle, async (subject, name) => {
+        const raw = await composeSmtpMessage({
+          from: { name, address: 'agentic@example.test' },
+          to: 'owner@example.test',
+          replyTo: 'support@example.test',
+          subject,
+          text: 'PROJ-1 is waiting for you.',
+        });
+        const headers = headersOf(raw);
+        expect(headers.map((line) => line.slice(0, line.indexOf(':'))).sort()).toEqual(
+          [...HEADER_NAMES, 'Reply-To'].sort(),
+        );
+        expect(headers.filter((line) => /^reply-to:/i.test(line))).toEqual([
+          'Reply-To: support@example.test',
+        ]);
+        expect(headers.filter((line) => /^to:/i.test(line))).toEqual(['To: owner@example.test']);
+      }),
+      { numRuns: 30 },
+    );
+  });
+
+  it('refuses a Reply-To that is not one plain address, before composing anything', async () => {
+    await fc.assert(
+      fc.asyncProperty(hostileTitle, async (replyTo) => {
+        const composed = composeSmtpMessage({
+          from: { name: 'Agentic', address: 'agentic@example.test' },
+          to: 'owner@example.test',
+          replyTo,
+          subject: 'x',
+          text: 'x',
+        });
+        // A hostile string is refused, or — when it happens to be one plain address — written as
+        // exactly that one line.
+        const outcome = await composed.then(
+          (raw) => headersOf(raw).filter((line) => /^reply-to:/i.test(line)),
+          (error: unknown) => error,
+        );
+        if (Array.isArray(outcome)) {
+          expect(outcome).toEqual([`Reply-To: ${replyTo}`]);
+        } else {
+          expect(outcome).toBeInstanceOf(SmtpMessageRefusedError);
+        }
+      }),
+      { numRuns: 60 },
+    );
+    for (const replyTo of [
+      'a@example.test, b@example.test',
+      'Support <support@example.test>',
+      'support@example.test\r\nBcc: x@example.test',
+      '',
+    ]) {
+      await expect(
+        composeSmtpMessage({
+          from: { name: 'Agentic', address: 'agentic@example.test' },
+          to: 'owner@example.test',
+          replyTo,
+          subject: 'x',
+          text: 'x',
+        }),
+        JSON.stringify(replyTo),
+      ).rejects.toBeInstanceOf(SmtpMessageRefusedError);
+    }
   });
 
   it('is one text/plain; charset=utf-8 part', async () => {

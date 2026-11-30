@@ -12,7 +12,8 @@
  *     server that does not offer STARTTLS is refused before any `AUTH`; a host nobody declared is
  *     refused by the executor before any connection, and at save through the catalogue; a
  *     certificate the platform does not trust is refused before any `AUTH`; the socket timeouts and
- *     the message-size bound are the adapter's constants.
+ *     the message-size bound are the adapter's constants. `Reply-To` is on the wire only when the
+ *     channel names one, and never in the envelope.
  *  3. **BACKLOG 1682**: the base64 forms AUTH PLAIN and AUTH LOGIN put on the wire — each planted by
  *     the server's harsh echo, each asserted to have **reached** the server first (the harness
  *     canary, standing rule 3) — appear in no thrown error, no probe detail, no audit row and no log
@@ -92,7 +93,11 @@ const serve = async (
 
 const channel = (
   server: FakeSmtpServer,
-  overrides: { readonly password?: string; readonly tls?: 'starttls' | 'implicit' } = {},
+  overrides: {
+    readonly password?: string;
+    readonly tls?: 'starttls' | 'implicit';
+    readonly reply_to?: string;
+  } = {},
   trusted = true,
 ) =>
   createSmtpChannel({
@@ -103,6 +108,7 @@ const channel = (
       tls: overrides.tls ?? 'starttls',
       username: USERNAME,
       from_address: 'agentic@example.test',
+      ...(overrides.reply_to === undefined ? {} : { reply_to: overrides.reply_to }),
       password: overrides.password ?? PASSWORD,
     }),
     // Disarmed on purpose: what is proven below is the adapter's own redaction (rule 31).
@@ -170,6 +176,24 @@ describe('the smtp channel on the wire (TD-039 decisions 6 and 7)', () => {
     await channel(server).send({ recipient: RECIPIENT, subject: 'Read back', text: 'x' });
     const received = server.messages[0]?.raw ?? '';
     expect(() => assertPlainTextOnly(Buffer.from(received, 'latin1'))).not.toThrow();
+  });
+
+  it('writes Reply-To only when the channel names one, and never adds it to the envelope', async () => {
+    const server = await serve();
+    await channel(server, { reply_to: 'support@example.test' }).send({
+      recipient: RECIPIENT,
+      subject: 'With Reply-To',
+      text: 'x',
+    });
+    await channel(server).send({ recipient: RECIPIENT, subject: 'Without Reply-To', text: 'x' });
+    expect(server.messages).toHaveLength(2);
+    const [withReplyTo, without] = server.messages.map(
+      (message) => message.raw.split('\r\n\r\n')[0] ?? '',
+    );
+    expect(withReplyTo?.match(/^Reply-To:.*$/gim)).toEqual(['Reply-To: support@example.test']);
+    expect(without).not.toMatch(/^Reply-To:/im);
+    // The reply address routes a person's answer; it is never a recipient of this message.
+    expect(server.messages.map((message) => message.to)).toEqual([[RECIPIENT], [RECIPIENT]]);
   });
 
   it('sends over implicit TLS too', async () => {

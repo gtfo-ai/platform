@@ -841,7 +841,9 @@ is refused `403 integration_host_not_permitted`. One channel per kind; removing 
 credential and keeps its row for the audit; the same kind can then be set up again, as a new channel.
 **Email (SMTP)** ships since S-31.2: `host`, `port`, `tls` (`starttls` or
 `implicit` — there is no unencrypted mode, TLS 1.2 or later, the certificate always checked),
-`username`, `from_address`, `from_name` and the password (at least 8 characters). Its setup guide —
+`username`, `from_address`, `from_name`, an optional `reply_to` (a *Reply-To* address every email of the
+channel carries, for example a team inbox; the platform never reads replies) and the password (at least
+8 characters). Its setup guide —
 on the card, and in `packages/integrations/src/providers/smtp/setup-guide.md` — covers Gmail with an
 app password, Amazon SES, Mailgun and Postmark. Email reaches a person only at an address they
 **verified** (*Settings → Session → Verify your email*, a link Better Auth signs with

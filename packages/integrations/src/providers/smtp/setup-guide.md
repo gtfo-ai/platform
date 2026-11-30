@@ -31,6 +31,7 @@ permitted*) and again when the platform sends.
 | `username` | The SMTP login your provider gives you |
 | `from_address` | The address the email comes from; your provider must allow sending from it |
 | `from_name` | The name shown beside it; `Agentic` when left empty |
+| `reply_to` | Optional — the *Reply-To address*: where a person's reply goes, for example a team inbox such as `support@example.com`. Left empty, the email has no Reply-To and a reply goes to `from_address`. The platform never reads replies |
 | `password` | The SMTP password — pasted once, never shown again (at least 8 characters) |
 
 **There is no unencrypted mode.** The channel always uses TLS 1.2 or later and always checks the
@@ -86,6 +87,9 @@ password is sent. There is no setting to turn either check off.
 3. `from_address` must be a sender SendGrid has verified: a **Single Sender** you verified, or an
    address on a domain you authenticated under **Settings → Sender Authentication**. SendGrid
    refuses mail from any other address. It is a real address, so it is never `apikey`.
+   `reply_to` is not checked this way: SendGrid verifies the sender's **From** address (its
+   verification email goes there) and treats *Reply To* only as where replies go, so a team inbox
+   that is not a verified sender can be the reply address.
 4. Add `smtp.sendgrid.net` to `APP_INTEGRATION_HOSTS`.
 
 ## Send test
@@ -116,4 +120,8 @@ into a link; the platform never makes one there.
 - SendGrid SMTP: <https://www.twilio.com/docs/sendgrid/for-developers/sending-email/integrating-with-the-smtp-api>
   (retrieved 2026-11-30); sender identity:
   <https://www.twilio.com/docs/sendgrid/for-developers/sending-email/sender-identity> (retrieved
-  2026-11-30).
+  2026-11-30); Single Sender verification — the verification email goes to the From address, and
+  *Reply To* is "the email message to which any replies go":
+  <https://www.twilio.com/docs/sendgrid/ui/sending-email/sender-verification> (retrieved
+  2026-11-30). The page does not say in so many words that a Reply-To needs no verification; that
+  only the From address is verified is what it describes.

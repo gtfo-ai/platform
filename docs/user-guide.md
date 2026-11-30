@@ -2188,6 +2188,9 @@ administrator; anybody else who opens one of their addresses lands where *Settin
   itself after you save (whether the save worked or not), and leaving it empty on a saved channel
   keeps the saved value; to change it, paste a new one. Every host a channel names must be on the
   instance's allowed hosts, or the save is refused saying so (the operator guide, *Integrations*).
+  The email card has an optional **Reply-To address**: when it is filled in, every email the
+  channel sends carries it, so a person's reply goes there (a team inbox, say) instead of to the
+  sender; clear it and save to remove it. The platform never reads replies.
   **Send test** on the email card sends a real test message to **your own** address — verify it
   first under *Session*, or the test says so and sends nothing — and shows whether the mail server
   took it, with any credential in its answer blanked out; on the Slack card it sends **you** a

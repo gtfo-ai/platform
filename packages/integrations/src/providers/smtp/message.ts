@@ -15,6 +15,10 @@
  * already refuses such a subject; this is the second guard, and the one that covers the `From`
  * name, which no port schema sees.
  *
+ * **`Reply-To` only when the channel names one**, as one plain address in object form — checked
+ * here again like the recipient and the sender, so a list, a display name or a line break never
+ * reaches the composer; with none configured the header is absent.
+ *
  * **Exactly one recipient**, given in object form and in an explicit envelope, so a string such as
  * `a@example.test, b@example.test` can never be parsed as a list.
  */
@@ -45,6 +49,8 @@ export const headerValue = (raw: string, max: number = HEADER_VALUE_MAX_CHARS): 
 export interface SmtpOutgoingMessage {
   readonly from: { readonly name: string; readonly address: string };
   readonly to: string;
+  /** The channel's `reply_to`, when it has one; absent writes no `Reply-To` header. */
+  readonly replyTo?: string;
   readonly subject: string;
   readonly text: string;
 }
@@ -94,10 +100,14 @@ export const composeSmtpMessage = async (message: SmtpOutgoingMessage): Promise<
   if (!smtpAddressSchema.safeParse(message.from.address).success) {
     throw new SmtpMessageRefusedError('the sender is not one plain email address');
   }
+  if (message.replyTo !== undefined && !smtpAddressSchema.safeParse(message.replyTo).success) {
+    throw new SmtpMessageRefusedError('the Reply-To address is not one plain email address');
+  }
   const subject = headerValue(message.subject);
   const raw = await new MailComposer({
     from: { name: headerValue(message.from.name) || 'Agentic', address: message.from.address },
     to: { name: '', address: message.to },
+    ...(message.replyTo === undefined ? {} : { replyTo: { name: '', address: message.replyTo } }),
     subject: subject === '' ? 'Agentic' : subject,
     text: message.text,
     textEncoding: 'quoted-printable',
