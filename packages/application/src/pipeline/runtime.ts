@@ -47,6 +47,8 @@ import type { MaintenanceSpendReader } from '../maintenance/ports.js';
 import { startDigestRuntime } from '../notify/digest.js';
 import { notifyHandlers } from '../notify/handlers.js';
 import type { NotifyOptions } from '../notify/options.js';
+import { personalNotifyHandler } from '../notify/personal-decide.js';
+import type { PersonalNotificationOptions } from '../notify/personal-ports.js';
 import type { Broadcast } from '../ports/broadcast.js';
 import type { DependencyMetadataPort } from '../ports/dependency-metadata.js';
 import type { EventStore } from '../ports/event-store.js';
@@ -113,6 +115,14 @@ export interface PipelineRuntimeOptions extends PipelineSagaOptions, NotifyOptio
    * row nothing ever picks up (standing rule 31 — an optional collaborator is an absent one).
    */
   readonly ask: AskRuntimeOptions;
+  /**
+   * Personal notifications (S-31.5, BD-036, TD-039 decision 5): the store the decision writes, the
+   * channels the `notify_personal` duty opens, and the cause events it reads back.
+   *
+   * Required for `ask`'s reason: the `notify.personal` handler and the reminders decide whenever the
+   * pipeline runs, and a composition that could omit this is one where a task's owner is never told.
+   */
+  readonly personalNotifications: PersonalNotificationOptions;
   /**
    * Everything the stage executor needs that the saga does not.
    *
@@ -474,6 +484,9 @@ export const createPipelineRuntime = (options: PipelineRuntimeOptions): Pipeline
       // The notify band (WP-32), TD-005 priority 210 — the one handler outside the core and
       // integrations bands, and the reason `EVENT_CONSUMPTION`'s two budget entries are `handled`.
       ...notifyHandlers(options),
+      // S-31.5 (BD-036, TD-039 decision 5): the task owner's personal notifications, at 220 — the
+      // six classes the owner waits in, decided here and sent by the `notify_personal` duty.
+      personalNotifyHandler(options),
       // Ask-the-task (WP-31), TD-005 core band at 60: `ticket.comment.added`'s first consumer.
       ...ask.handlers,
       // WP-40: the spike's report duty, the epic split's queue, and the decision that ends the wait.

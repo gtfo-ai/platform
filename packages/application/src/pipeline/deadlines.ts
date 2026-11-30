@@ -47,6 +47,7 @@ import type { Id, IsoDateTime } from '@platform/contracts';
 import type { CommandContext } from '@platform/domain';
 import { APPROVAL_REMINDER_LIMIT, escalateTask, isBefore } from '@platform/domain';
 import type { EventHandler } from '../events/handler.js';
+import type { PersonalNotificationOptions } from '../notify/personal-ports.js';
 import type { EventStore } from '../ports/event-store.js';
 import type { SecretRedactor } from '../ports/integrations/audit.js';
 import { jobQueueDefinition } from '../ports/job-queues.js';
@@ -269,6 +270,13 @@ export interface DeadlineSweepOptions {
   readonly redactor: SecretRedactor;
   /** The run stream's next sequence — a withdrawn offer's run ending (WP-276). */
   readonly eventStore: Pick<EventStore, 'nextStreamSequence'>;
+  /**
+   * S-31.5 (TD-039 decision 5): where a reminder's personal notification is decided, before its
+   * count. Required: a sweep composed without it would remind the project's channel and never the
+   * task's owner — and this options type is composed twice (the runtime's worker and the recovery
+   * pass's reminder row), so an optional key could be absent from either silently.
+   */
+  readonly personalNotifications: Pick<PersonalNotificationOptions, 'store'>;
   readonly logger?: Logger;
 }
 

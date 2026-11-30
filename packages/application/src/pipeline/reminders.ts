@@ -35,6 +35,8 @@
  * ## What it does, in this order, and why the order
  *
  *  1. **Read** the aggregate in a transaction and decide: settled, not due, or due.
+ *  1b. **Decide the owner's personal reminder** (S-31.5) in a transaction of its own, idempotent on
+ *     the reminder's cause key, and enqueue one `notify_personal` per row it inserted.
  *  2. **Enqueue the notification** — a `notify` duty of class `reminder` — outside every
  *     transaction (TD-004).
  *  3. **Count it**: `reminders_sent + 1` through the repository's narrow `recordReminder`, guarded
@@ -82,6 +84,11 @@ import {
 } from '@platform/domain';
 import { APPROVAL_DETAIL } from '../notify/handlers.js';
 import { nameDerivedId } from '../notify/maintenance-report.js';
+import {
+  decidePersonalNotifications,
+  enqueuePersonalNotification,
+  reminderCauseKey,
+} from '../notify/personal-decide.js';
 import type { Transaction } from '../ports/transaction.js';
 import {
   reminderTimeOf,
@@ -316,11 +323,45 @@ export const remindWaitingAggregate = async (
   if (plan.kind === 'outcome') {
     return plan.outcome;
   }
+  /**
+   * S-31.5 (TD-039 decision 5): the owner's personal reminder, decided in **its own** transaction
+   * before the count — idempotent on `(user, channel, cause_key, class)`, with the cause key this
+   * reminder's ordinal makes, so a retried sweep writes nothing twice and the n-th reminder of an
+   * approval is a row of its own. Enqueued on the next line, like the chat reminder below; a crash
+   * between leaves the row to the recovery pass's `personal_notification` row.
+   */
+  const causeId = reminderCauseId(aggregate, id, plan.sent + 1);
+  const personal = await options.unitOfWork.transaction(async (scope) =>
+    decidePersonalNotifications(
+      {
+        personal: options.personalNotifications,
+        store: options.store,
+        ids: options.ids,
+        clock: options.clock,
+      },
+      scope.tx,
+      {
+        taskId: plan.taskId,
+        notificationClass: 'reminder',
+        causeKey: reminderCauseKey(causeId),
+        actorUserId: null,
+      },
+    ),
+  );
+  for (const notificationId of personal) {
+    await enqueuePersonalNotification(options.jobs, {
+      duty: 'notify_personal',
+      notification_id: notificationId,
+      task_id: plan.taskId,
+      reminder_of: id,
+      reminder_aggregate: aggregate,
+    });
+  }
   await enqueueOutbound(options.jobs, {
     duty: 'notify',
     project_id: plan.projectId,
     task_id: plan.taskId,
-    cause_event_id: reminderCauseId(aggregate, id, plan.sent + 1),
+    cause_event_id: causeId,
     notification_class: 'reminder',
     notification_detail: plan.detail,
     reminder_of: id,

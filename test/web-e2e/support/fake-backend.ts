@@ -1006,6 +1006,37 @@ export const createFakeBackend = async (port = 0): Promise<FakeBackend> => {
             },
           ],
         },
+        // S-31.5: the caller's own matrix over the one channel — ready, every class on.
+        '/api/me/notification-preferences': {
+          classes: [
+            'escalation',
+            'question',
+            'approval',
+            'reminder',
+            'qa_waiting',
+            'ready_to_merge',
+          ],
+          channels: [
+            {
+              channel_id: fixtures.IDS.integration,
+              provider: 'fake-notification',
+              display_name: 'Fake notification channel',
+              state: 'ready',
+            },
+          ],
+          preferences: [
+            'escalation',
+            'question',
+            'approval',
+            'reminder',
+            'qa_waiting',
+            'ready_to_merge',
+          ].map((notificationClass) => ({
+            class: notificationClass,
+            provider: 'fake-notification',
+            enabled: true,
+          })),
+        },
         '/api/org/audit': fixtures.audit,
         // S-23.6: each newest entry is stamped "now", so the fleet reads as working in a browser
         // whose clock is not the fixtures' (a stale one reads as stuck, which is a different test).

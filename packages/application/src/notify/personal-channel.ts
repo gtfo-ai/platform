@@ -13,16 +13,21 @@
  * test proves (`notification/fake.ts`, divergence 1).
  *
  * S-31.1 composes the administrator's *Send test* from {@link probeNotificationChannel}; S-31.5's
- * `notify_personal` duty adds the send beside it.
+ * `notify_personal` duty and a person's own *Send test* send through {@link sendPersonalMessage}
+ * beside it.
  */
-import type { JsonObject } from '@platform/contracts';
+import type { Id, JsonObject, TaskMode } from '@platform/contracts';
 import {
   type IntegrationActionExecutor,
   redactErrorInPlace,
 } from '../integrations/action-executor.js';
 import type { SecretRedactor } from '../ports/integrations/audit.js';
 import { type HealthProbe, IntegrationError } from '../ports/integrations/common.js';
-import type { NotificationChannelPort } from '../ports/integrations/notification.js';
+import type {
+  NotificationChannelPort,
+  NotificationMessage,
+  NotificationReceipt,
+} from '../ports/integrations/notification.js';
 
 /** The `integration_actions.action` of the *Send test* probe — the prober's own name. */
 export const NOTIFICATION_PROBE_ACTION = 'test_connection';
@@ -89,6 +94,83 @@ export const probeNotificationChannel = async (input: {
         detail: redact(`${error.code}: ${error.message}`),
       };
     }
+    throw error;
+  }
+};
+
+/** The `integration_actions.action` of a personal message — mutating, so a shadow task's is `would_have`. */
+export const NOTIFICATION_SEND_ACTION = 'send_notification';
+
+/** What one send did: delivered, or what a shadow task's would have done. */
+export interface PersonalSendOutcome {
+  readonly status: 'delivered' | 'would_have';
+  readonly messageId: string | null;
+}
+
+/**
+ * Sends one message through the executor (TD-039 decisions 1, 5 and 8): **mutating**, with the
+ * task's `mode`, so a shadow task's message is the executor's `would_have` and nobody is told; keyed
+ * by `idempotencyKey` (the row's id for a decided notification), so a retry after the provider
+ * answered replays rather than telling the person twice. The channel's redactor runs inside
+ * `perform`, before the executor records a failure — its own redactor does not know this
+ * credential — and on whatever escapes. The audit payload names the channel's provider and the
+ * class, never the recipient's address or the text.
+ *
+ * Throws what the provider threw (redacted): the caller decides whether that is a retry, a refusal or
+ * an ending.
+ */
+export const sendPersonalMessage = async (input: {
+  readonly executor: IntegrationActionExecutor;
+  readonly channel: NotificationChannelPort;
+  readonly redactor: SecretRedactor;
+  readonly message: NotificationMessage;
+  readonly mode: TaskMode;
+  readonly projectId: Id | null;
+  readonly taskId: Id | null;
+  readonly idempotencyKey: string | null;
+  readonly payload: JsonObject;
+}): Promise<PersonalSendOutcome> => {
+  try {
+    const outcome = await input.executor.execute<NotificationReceipt>({
+      integration: input.channel.ref,
+      action: NOTIFICATION_SEND_ACTION,
+      payload: input.payload,
+      projectId: input.projectId,
+      taskId: input.taskId,
+      mutating: true,
+      mode: input.mode,
+      shadowResult: () => ({ message_id: null }),
+      describeResult: (result) => ({ message_id: result.message_id }),
+      ...(input.idempotencyKey === null
+        ? {}
+        : {
+            idempotency: {
+              key: input.idempotencyKey,
+              encode: (result: NotificationReceipt) => ({ message_id: result.message_id }),
+              decode: (stored) => {
+                const id =
+                  typeof stored === 'object' && stored !== null && !Array.isArray(stored)
+                    ? (stored as { message_id?: unknown }).message_id
+                    : null;
+                return { message_id: typeof id === 'string' ? id : null };
+              },
+            },
+          }),
+      perform: async () => {
+        try {
+          return await input.channel.send(input.message);
+        } catch (error) {
+          redactErrorInPlace(input.redactor, error);
+          throw error;
+        }
+      },
+    });
+    return {
+      status: outcome.status === 'would_have' ? 'would_have' : 'delivered',
+      messageId: outcome.result.message_id,
+    };
+  } catch (error) {
+    redactErrorInPlace(input.redactor, error);
     throw error;
   }
 };

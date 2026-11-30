@@ -85,6 +85,7 @@ import {
   myTaskLimitResponseSchema,
   notificationChannelsResponseSchema,
   notificationChannelWriteResponseSchema,
+  notificationPreferencesResponseSchema,
   orgAuditResponseSchema,
   orgModelsResponseSchema,
   orgSettingsResponseSchema,
@@ -97,6 +98,7 @@ import {
   patchOrgSettingsRequestSchema,
   patchOrgSettingsResponseSchema,
   pauseTaskRequestSchema,
+  personalNotificationTestResponseSchema,
   pipelineGraphSchema,
   projectAuditResponseSchema,
   projectBindingsResponseSchema,
@@ -107,6 +109,7 @@ import {
   projectSpendResponseSchema,
   projectsResponseSchema,
   putBudgetsRequestSchema,
+  putNotificationPreferencesRequestSchema,
   putProjectBindingsRequestSchema,
   putProjectExecutionRequestSchema,
   putProjectExecutionResponseSchema,
@@ -240,6 +243,21 @@ export interface Endpoints {
   readonly notificationSetupGuide: (
     provider: string,
   ) => Promise<z.output<typeof setupGuideResponseSchema>>;
+  /**
+   * `GET /api/me/notification-preferences` — the caller's own notification matrix and their state
+   * on each channel (S-31.5).
+   */
+  readonly myNotificationPreferences: () => Promise<
+    z.output<typeof notificationPreferencesResponseSchema>
+  >;
+  /** `PUT /api/me/notification-preferences` — the cells to set; a cell left out keeps its value. */
+  readonly setMyNotificationPreferences: (
+    body: z.input<typeof putNotificationPreferencesRequestSchema>,
+  ) => Promise<z.output<typeof notificationPreferencesResponseSchema>>;
+  /** `POST /api/me/notifications/test` — a test to the caller on each channel they are reached on. */
+  readonly testMyNotifications: () => Promise<
+    z.output<typeof personalNotificationTestResponseSchema>
+  >;
   /**
    * `GET /api/org/identities` — who each provider account is (WP-31's route, WP-43's screen). The
    * list is what turns a click in Slack or a comment in Jira from `unmapped_identity` into a person.
@@ -918,6 +936,20 @@ export const createEndpoints = (client: ApiClient): Endpoints => {
     notificationSetupGuide: (provider) =>
       client.get(`/api/org/notification-channels/setup-guides/${seg(provider)}`, {
         schema: setupGuideResponseSchema,
+      }),
+    myNotificationPreferences: () =>
+      client.get('/api/me/notification-preferences', {
+        schema: notificationPreferencesResponseSchema,
+      }),
+    setMyNotificationPreferences: (body) =>
+      client.command('/api/me/notification-preferences', {
+        method: 'PUT',
+        schema: notificationPreferencesResponseSchema,
+        body: putNotificationPreferencesRequestSchema.parse(body),
+      }),
+    testMyNotifications: () =>
+      client.command('/api/me/notifications/test', {
+        schema: personalNotificationTestResponseSchema,
       }),
     orgIdentities: () => client.get('/api/org/identities', { schema: identityMappingListSchema }),
     identityCandidates: () =>

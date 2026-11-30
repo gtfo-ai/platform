@@ -149,7 +149,7 @@ import {
   shadow as shadowAdapters,
   stats as statsAdapters,
 } from '@platform/infrastructure';
-import type { IntegrationRegistry } from '@platform/integrations';
+import type { IntegrationRegistry, ProviderRegistration } from '@platform/integrations';
 import {
   accountOnlyFieldsOf,
   createBoundSkillsReader,
@@ -174,6 +174,7 @@ import {
 } from './config-layers.js';
 import { composeIdentityLinkRecorder } from './identity-links.js';
 import { composeKnowledgeMirror } from './knowledge.js';
+import { createPersonalChannels } from './personal-channels.js';
 import { composePlatformTools } from './platform-tools.js';
 import { createProductionAskPlanner, createProductionStagePlanner } from './run-planners.js';
 import {
@@ -1259,6 +1260,26 @@ export const composePipeline = async (
   const maintenanceStore = new maintenanceAdapters.PostgresMaintenanceStore();
   /** One outbox for the notify band and the maintenance pass's report (WP-65), which both write it. */
   const notifications = notifyAdapters.createPostgresNotificationStore();
+  /**
+   * S-31.5 (BD-036, TD-039 decision 5): personal notifications — the store the decision writes in
+   * its cause's transaction, the channels the `notify_personal` duty opens with their own sealed
+   * credentials through this process's one executor, and the event log the duty reads a cause back
+   * from. The same store is the recovery pass's `personal_notification` row and the reminder's.
+   */
+  const personalStore = notifyAdapters.createPostgresPersonalNotificationStore();
+  const personalNotifications = {
+    store: personalStore,
+    channels: createPersonalChannels({
+      pool: options.pool,
+      secretKey: options.secretKey,
+      registrations: () =>
+        stack.registry.list('notification') as readonly ProviderRegistration<'notification'>[],
+      executor: stack.executor,
+      platformRedactor: stack.platformRedactor,
+      logger: options.logger,
+    }),
+    readEvent: async (position: number) => options.eventing.store.readAt(position),
+  };
 
   /**
    * The default branch's files for the CI gate (WP-138 ruling (f)) — the same mirror, credential
@@ -1312,6 +1333,8 @@ export const composePipeline = async (
     // required by `PipelineRuntimeOptions` rather than optional, because a process that composed
     // the pipeline without them would run the notify band on nothing.
     notifications,
+    // S-31.5: the task owner's personal notifications — required, for the same reason.
+    personalNotifications,
     // WP-65 (backlog 80): the organisation's own chat account, for an organisation budget.
     organisation: createOrganisationIntegrationsPort({
       pool: options.pool,
@@ -1876,6 +1899,12 @@ export const composePipeline = async (
        */
       readyMergeChecks: { tasks: store.tasks },
       /**
+       * S-31.5 (TD-039 decision 5): a personal notification still `pending` ten minutes after its
+       * moment — the decision committed and the enqueue was lost — re-enqueued once, then ended
+       * `failed: stranded`; `recovery/personal-notification.ts`.
+       */
+      personalNotifications: { store: personalStore },
+      /**
        * S-28.16 (M28 ruling B2 (4)): a pending budget approval an earlier build asked on fewer
        * than three finished tasks is settled through the Approval aggregate as no longer required,
        * and its task goes on; `recovery/budget-approval-settle.ts`.
@@ -1898,6 +1927,8 @@ export const composePipeline = async (
           unitOfWork: options.eventing.unitOfWork,
           store,
           eventStore: options.eventing.store,
+          // S-31.5: a recovered reminder decides its owner's personal reminder, as the timer does.
+          personalNotifications: { store: personalStore },
           jobs,
           calendar: options.calendar,
           // An approval reminder's pace, read when the recovery reminds it (S-27.1).

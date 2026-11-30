@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { costHandlers } from '../cost/runtime.js';
 import { humanTimeHandlers } from '../human-time/runtime.js';
 import { notifyHandlers } from '../notify/handlers.js';
+import { personalNotifyHandler } from '../notify/personal-decide.js';
 import { statsHandlers } from '../stats/runtime.js';
 import { createMemoryCostStore } from '../testing/memory-cost.js';
 import { createMemoryHumanTimeStore } from '../testing/memory-human-time.js';
@@ -243,6 +244,25 @@ describe('the declared table against the composed registrations', () => {
     // thirteen since S-28.15, which announces `task.merge.attempted` once (TD-038 decision 7).
     expect(owned.length).toBe(13);
     expect(unconsumedRowsOwnedBy('WP-32')).toEqual([]);
+    for (const type of owned) {
+      expect({ type, consumption: EVENT_CONSUMPTION[type] }).toEqual({
+        type,
+        consumption: 'handled',
+      });
+    }
+  });
+
+  it('has no type left unconsumed that the personal notifications handle (S-31.5)', () => {
+    // The same four lines: the four types amendment A names are all handled by the pipeline
+    // already, so a second consumer moves no entry — this holds that it stays so.
+    const handler = personalNotifyHandler({} as never);
+    const owned = handler.eventTypes === 'all' ? [] : [...handler.eventTypes];
+    expect(owned).toEqual([
+      'task.escalated',
+      'task.question.asked',
+      'task.approval.requested',
+      'task.stage.entered',
+    ]);
     for (const type of owned) {
       expect({ type, consumption: EVENT_CONSUMPTION[type] }).toEqual({
         type,

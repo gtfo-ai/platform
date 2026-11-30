@@ -343,6 +343,8 @@ describe('the org settings sub-routes', () => {
       'Keyboard shortcuts',
       // S-26.8a: a person's own accounts, everybody's.
       'Your accounts',
+      // S-31.5: their own notifications, everybody's.
+      'Your notifications',
       // Their own password, everybody's.
       'Password',
     ]);
@@ -559,7 +561,7 @@ describe('the section tables', () => {
       ['People', ['users']],
       ['Admin', ['integrations', 'workers', 'audit']],
       ['Operations', ['instance']],
-      ['Personal', ['session', 'keyboard', 'accounts', 'password']],
+      ['Personal', ['session', 'keyboard', 'accounts', 'my-notifications', 'password']],
     ]);
     for (const role of ['member', 'viewer', undefined] as const) {
       expect(groups(role)).toEqual([
@@ -567,7 +569,7 @@ describe('the section tables', () => {
         ['People', ['users']],
         ['Admin', ['workers']],
         ['Operations', ['instance']],
-        ['Personal', ['session', 'keyboard', 'accounts', 'password']],
+        ['Personal', ['session', 'keyboard', 'accounts', 'my-notifications', 'password']],
       ]);
     }
     expect(

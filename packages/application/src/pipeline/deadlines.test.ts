@@ -22,11 +22,15 @@ import {
 } from '@platform/domain';
 import { describe, expect, it } from 'vitest';
 import { exactSecretRedactor } from '../integrations/redaction.js';
+import { sendPersonalMessage } from '../notify/personal-channel.js';
+import { personalNotifyHandler } from '../notify/personal-decide.js';
+import { runPersonalNotification } from '../notify/personal-duty.js';
 import { IMMEDIATE_UNDELIVERED_AFTER_MS } from '../notify/undelivered.js';
 import type { CommentRef, TicketRefInput } from '../ports/integrations/task-management.js';
 import { type EnqueueRequest, JOB_QUEUES, type JobData, type JobHandler } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
 import { recoverDeadlines } from '../recovery/deadline.js';
+import { recoverPersonalNotifications } from '../recovery/personal-notification.js';
 import { runStrandedRecovery } from '../recovery/stranded.js';
 import {
   createWorkingCalendar,
@@ -60,6 +64,7 @@ import {
   deadlineSweepDataSchema,
   deadlineSweepHandler,
 } from './deadlines.js';
+import { staticPipelineIntegrations } from './integrations.js';
 import { approvalReminderAt, reminderCauseId } from './reminders.js';
 import { staticProjectSettings } from './settings.js';
 
@@ -641,6 +646,7 @@ describe('an approval waits until a person decides it (BD-006’s 2026-11-07 ame
       unitOfWork: harness.memory,
       store: harness.store,
       eventStore: harness.memory.store,
+      personalNotifications: harness.personal,
       jobs: harness.jobs,
       calendar: harness.calendar,
       settings: staticProjectSettings(() => harness.settings),
@@ -894,6 +900,62 @@ describe('BD-006’s reminder before escalation (WP-84, PROGRESS backlog 165)', 
       'pending',
     );
     expect(taskOf(harness).task.state).toBe('waiting_approval');
+  });
+
+  /**
+   * S-31.5 (TD-039 decision 5): each reminder of an approval tells the task's owner on a row of its
+   * own — keyed by `reminderCauseId(…, ordinal)` — decided before the count, so the second through
+   * the fifth are not collapsed onto the first's key; and a redelivered timer writes nothing new.
+   */
+  it('the n-th approval reminder writes its own row', async () => {
+    const { harness, approval } = await planApprovalOnFriday();
+    const OWNER = '00000000-0000-4000-8000-0000000000d1' as Id;
+    const CHANNEL = '00000000-0000-4000-8000-0000000000e1' as Id;
+    const taskId = taskOf(harness).task.id;
+    expect(
+      await harness.store.tasks.saveOwner({} as never, taskId, {
+        expected: { ownerUserId: null, ticketAssignee: null },
+        next: {
+          ownerUserId: OWNER,
+          ownerSource: 'platform',
+          ownerChangedAt: FRIDAY_1600 as IsoDateTime,
+          ticketAssignee: null,
+        },
+      }),
+    ).toBe(true);
+    harness.personal.store.seedChannel({ id: CHANNEL, provider: 'fake-notification' });
+    harness.personal.store.seedUser(OWNER, { email: 'owner@example.test', emailVerified: true });
+    const personalReminders = () =>
+      harness.personal.store.rows.filter((row) => row.notificationClass === 'reminder');
+    const schedule = [
+      '2026-06-08T12:00:00.000Z',
+      '2026-06-09T12:00:00.000Z',
+      '2026-06-10T12:00:00.000Z',
+      '2026-06-11T12:00:00.000Z',
+      '2026-06-12T12:00:00.000Z',
+    ];
+    for (const [index, at] of schedule.entries()) {
+      moveTo(harness, at);
+      await harness.drain();
+      // One more row per reminder, under the reminder's own ordinal.
+      expect(personalReminders(), `reminder ${index + 1}`).toHaveLength(index + 1);
+      expect(personalReminders()[index]?.causeKey).toBe(
+        `reminder:${reminderCauseId('approval', approval.id, index + 1)}`,
+      );
+      expect(personalReminders()[index]?.status).toBe('delivered');
+    }
+    expect(new Set(personalReminders().map((row) => row.causeKey)).size).toBe(5);
+    expect(personalReminders().every((row) => row.userId === OWNER)).toBe(true);
+    // Each one reached the owner, as the platform's text.
+    const sent = harness.personal.channels.delivered;
+    expect(sent).toHaveLength(5);
+    expect(sent.every((message) => message.recipient === 'owner@example.test')).toBe(true);
+    expect(sent[0]?.subject).toBe('ACME-1 is still waiting for you');
+    // A redelivered timer after the fifth: no sixth row, no sixth message.
+    await fireNow(harness, { aggregate: 'approval', id: approval.id, kind: 'approval_reminder' });
+    await harness.drain();
+    expect(personalReminders()).toHaveLength(5);
+    expect(harness.personal.channels.delivered).toHaveLength(5);
   });
 
   it('arms the next reminder only after the current one’s count has committed (S-27.1)', async () => {
@@ -1717,6 +1779,7 @@ describe('deadline.sweep re-validation, directly', () => {
       unitOfWork: harness.memory,
       store: harness.store,
       eventStore: harness.memory.store,
+      personalNotifications: harness.personal,
       jobs: harness.jobs,
       calendar: harness.calendar,
       settings: staticProjectSettings(() => harness.settings),
@@ -2019,6 +2082,7 @@ describe('the recovery row: a lost arm, and a row older than deadlines (backlog 
       unitOfWork: harness.memory,
       store: harness.store,
       eventStore: harness.memory.store,
+      personalNotifications: harness.personal,
       jobs: harness.jobs,
       calendar: harness.calendar,
       settings: staticProjectSettings(() => harness.settings),
@@ -2260,6 +2324,7 @@ describe('the fourth deadline row: a reminder whose arm was lost (WP-108, PROGRE
       unitOfWork: harness.memory,
       store: harness.store,
       eventStore: harness.memory.store,
+      personalNotifications: harness.personal,
       jobs: harness.jobs,
       calendar: harness.calendar,
       settings: staticProjectSettings(() => harness.settings),
@@ -2477,5 +2542,422 @@ describe('the fourth deadline row: a reminder whose arm was lost (WP-108, PROGRE
     ).toEqual({ site: 'deadline_reminder', found: 1, reEnqueued: 1, ended: 0 });
     await harness.drain();
     expect(reminderMessages(harness)).toHaveLength(1);
+  });
+});
+
+/**
+ * **Personal notifications to the task's owner** (S-31.5, BD-036 and its 2026-11-30 amendment,
+ * TD-039 decision 5): the `notify.personal` handler decides, the `notify_personal` duty re-checks
+ * and sends, and the recovery pass finds a row whose wake-up was lost. Against the harness's memory
+ * store and channels, through the harness's own executor.
+ */
+describe('personal notifications to the task’s owner (S-31.5)', () => {
+  const OWNER = '00000000-0000-4000-8000-0000000000d1' as Id;
+  const SOMEBODY_ELSE = '00000000-0000-4000-8000-0000000000d2' as Id;
+  const CHANNEL = '00000000-0000-4000-8000-0000000000e1' as Id;
+  const SECOND_CHANNEL = '00000000-0000-4000-8000-0000000000e2' as Id;
+
+  const own = async (harness: PipelineHarness, owner: Id | null, expected: Id | null = null) => {
+    expect(
+      await harness.store.tasks.saveOwner({} as never, taskOf(harness).task.id, {
+        expected: { ownerUserId: expected, ticketAssignee: null },
+        next: {
+          ownerUserId: owner,
+          ownerSource: owner === null ? null : 'platform',
+          ownerChangedAt: owner === null ? null : (FRIDAY_1600 as IsoDateTime),
+          ticketAssignee: null,
+        },
+      }),
+    ).toBe(true);
+  };
+
+  const seed = (harness: PipelineHarness): void => {
+    harness.personal.store.seedChannel({ id: CHANNEL, provider: 'fake-notification' });
+    harness.personal.store.seedUser(OWNER, { email: 'owner@example.test', emailVerified: true });
+    harness.personal.store.seedUser(SOMEBODY_ELSE, {
+      email: 'else@example.test',
+      emailVerified: true,
+    });
+  };
+
+  const handlerOf = (harness: PipelineHarness) =>
+    personalNotifyHandler({
+      personalNotifications: harness.personal,
+      store: harness.store,
+      settings: staticProjectSettings(() => harness.settings),
+      jobs: harness.jobs,
+      ids: harness.ids,
+      clock: harness.clock,
+    });
+
+  /**
+   * Hands the newest stored event of `type` to the real handler, as the bus would — optionally
+   * changed first — and answers the `afterCommit` callbacks it registered, un-run: a case that
+   * runs them is a commit and an enqueue; a case that drops them is a process that died between.
+   */
+  const decide = async (
+    harness: PipelineHarness,
+    type: DomainEvent['type'],
+    change: (event: DomainEvent) => DomainEvent = (event) => event,
+  ) => {
+    const stored = harness.memory.log.filter((row) => row.event.type === type).at(-1);
+    expect(stored, `a stored ${type}`).toBeDefined();
+    const row = stored as NonNullable<typeof stored>;
+    const callbacks: (() => Promise<void> | void)[] = [];
+    await handlerOf(harness).handle({
+      scope: { tx: {} } as never,
+      event: { ...row, event: change(row.event) },
+      emit: async () => [],
+      stop: () => {},
+      afterCommit: (callback) => {
+        callbacks.push(callback);
+      },
+    });
+    return { position: row.position, callbacks };
+  };
+
+  const commit = async (
+    harness: PipelineHarness,
+    decided: { readonly callbacks: readonly (() => Promise<void> | void)[] },
+  ) => {
+    for (const callback of decided.callbacks) {
+      await callback();
+    }
+    await harness.drain();
+  };
+
+  const dutyOptions = (harness: PipelineHarness) => ({
+    unitOfWork: harness.memory,
+    store: harness.store,
+    integrations: staticPipelineIntegrations(harness.integrations),
+    personalNotifications: harness.personal,
+    clock: harness.clock,
+    baseUrl: 'https://agentic.example.test',
+  });
+
+  it('tells the owner of a question once, and a redelivered event writes nothing new', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    const decided = await decide(harness, 'task.question.asked');
+    expect(decided.callbacks).toHaveLength(1);
+    await commit(harness, decided);
+    const rows = harness.personal.store.rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      userId: OWNER,
+      channelId: CHANNEL,
+      notificationClass: 'question',
+      causeKey: `event:${String(decided.position)}`,
+      status: 'delivered',
+      heldUntil: null,
+    });
+    const [message] = harness.personal.channels.delivered;
+    expect(message?.recipient).toBe('owner@example.test');
+    expect(message?.subject).toBe('ACME-1 has a question for you');
+    expect(message?.text).toContain('> Which currency?');
+    expect(message?.text).toContain(
+      `Open the task: https://agentic.example.test/tasks/${taskOf(harness).task.id}`,
+    );
+    // The redelivery: the same position, the same key — no row, nothing to enqueue, no message.
+    const again = await decide(harness, 'task.question.asked');
+    expect(again.callbacks).toHaveLength(0);
+    await commit(harness, again);
+    expect(harness.personal.store.rows).toHaveLength(1);
+    expect(harness.personal.channels.delivered).toHaveLength(1);
+  });
+
+  it('tells nobody when the task has no owner, or when the owner caused the event', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    // No owner: no row.
+    const unowned = await decide(harness, 'task.question.asked');
+    expect(unowned.callbacks).toHaveLength(0);
+    expect(harness.personal.store.rows).toHaveLength(0);
+    // The owner caused it: no row either.
+    await own(harness, OWNER);
+    const caused = await decide(harness, 'task.question.asked', (event) => ({
+      ...event,
+      actor: { kind: 'user', user_id: OWNER },
+    }));
+    expect(caused.callbacks).toHaveLength(0);
+    expect(harness.personal.store.rows).toHaveLength(0);
+    // Somebody else caused it: the owner is told (the counter moves, so the two above meant it).
+    const other = await decide(harness, 'task.question.asked', (event) => ({
+      ...event,
+      actor: { kind: 'user', user_id: SOMEBODY_ELSE },
+    }));
+    await commit(harness, other);
+    expect(harness.personal.store.rows.map((row) => row.userId)).toEqual([OWNER]);
+    expect(harness.personal.channels.delivered.map((message) => message.recipient)).toEqual([
+      'owner@example.test',
+    ]);
+  });
+
+  it('writes one row per live channel the owner left on for the class', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    harness.personal.store.seedChannel({ id: SECOND_CHANNEL, provider: 'other-channel' });
+    harness.personal.store.seedChannel({
+      id: '00000000-0000-4000-8000-0000000000e3' as Id,
+      provider: 'retired-channel',
+      retired: true,
+    });
+    await own(harness, OWNER);
+    // Off for questions on the second channel; another class there stays on (no row for it here).
+    harness.personal.store.setPreference({
+      userId: OWNER,
+      notificationClass: 'question',
+      provider: 'other-channel',
+      enabled: false,
+    });
+    harness.personal.store.setPreference({
+      userId: OWNER,
+      notificationClass: 'escalation',
+      provider: 'fake-notification',
+      enabled: false,
+    });
+    await commit(harness, await decide(harness, 'task.question.asked'));
+    expect(harness.personal.store.rows.map((row) => row.channelId)).toEqual([CHANNEL]);
+  });
+
+  it('sends nothing for a question answered before the send, and the row says why', async () => {
+    const { harness, question } = await askedOnFriday();
+    harness.script('refinement', completedRun(REFINED_SPEC));
+    seed(harness);
+    await own(harness, OWNER);
+    const decided = await decide(harness, 'task.question.asked');
+    await answerTaskQuestion(harness.commands, {
+      questionId: question.id,
+      answer: 'EUR',
+      userId: USER,
+      role: 'member',
+      channel: 'ticket',
+    });
+    await commit(harness, decided);
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'skipped',
+      reason: 'no_longer_waiting',
+    });
+    expect(harness.personal.channels.delivered).toHaveLength(0);
+  });
+
+  it('skips a row whose task changed owner, and one whose owner’s address is unverified', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    const decided = await decide(harness, 'task.question.asked');
+    await own(harness, SOMEBODY_ELSE, OWNER);
+    await commit(harness, decided);
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'skipped',
+      reason: 'owner_changed',
+    });
+    // The other owner's own row, decided now, meets an unverified address.
+    harness.personal.store.seedUser(SOMEBODY_ELSE, { emailVerified: false });
+    await commit(
+      harness,
+      await decide(harness, 'task.question.asked', (event) => ({ ...event, id: event.id })),
+    );
+    expect(harness.personal.store.rows).toHaveLength(2);
+    expect(harness.personal.store.rows[1]).toMatchObject({
+      userId: SOMEBODY_ELSE,
+      status: 'skipped',
+      reason: 'email_unverified',
+    });
+    expect(harness.personal.channels.delivered).toHaveLength(0);
+  });
+
+  it('tells the owner when their task escalates, through the registered handler, quoting the brief', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    // The question's deadline: it expires and the task escalates (WP-56).
+    moveTo(harness, MONDAY_1600);
+    await harness.drain();
+    expect(taskOf(harness).task.state).toBe('needs_human');
+    const rows = harness.personal.store.rows.filter(
+      (row) => row.notificationClass === 'escalation',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.status).toBe('delivered');
+    const [escalated] = eventsOf(harness, 'task.escalated');
+    const message = harness.personal.channels.delivered.find((sent) =>
+      sent.subject.endsWith('needs you'),
+    );
+    expect(message?.subject).toBe('ACME-1 needs you');
+    const firstLine = (escalated?.payload.blocker_brief ?? '').split('\n')[0] ?? '';
+    expect(message?.text).toContain(`> ${firstLine.slice(0, 40)}`);
+  });
+
+  it('marks the address unreachable when the provider refuses the recipient, and ends the row skipped', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    harness.personal.channels.recipientKind = 'chat_id';
+    harness.personal.store.seedAddress({ userId: OWNER, channelId: CHANNEL, address: '4242' });
+    harness.personal.channels.fail(CHANNEL, 'forbidden');
+    await own(harness, OWNER);
+    await commit(harness, await decide(harness, 'task.question.asked'));
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'skipped',
+      reason: 'unreachable',
+    });
+    expect(
+      await harness.personal.store.recipient({} as never, {
+        userId: OWNER,
+        channelId: CHANNEL,
+        kind: 'chat_id',
+      }),
+    ).toEqual({ kind: 'skip', reason: 'unreachable' });
+  });
+
+  it('ends a refused message failed at the third try, and an outage failed at the last try', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    const decided = await decide(harness, 'task.question.asked');
+    // Recorded but not enqueued: the duty is played by hand with the try it is on.
+    expect(decided.callbacks).toHaveLength(1);
+    const [row] = harness.personal.store.rows;
+    const data = {
+      duty: 'notify_personal' as const,
+      notification_id: row?.id as string,
+      task_id: row?.taskId as string,
+    };
+    harness.personal.channels.fail(CHANNEL, 'invalid_request');
+    // The first and second tries throw into the retry policy; the row stays pending.
+    for (const count of [0, 1]) {
+      await expect(
+        runPersonalNotification(dutyOptions(harness), data, { retries: { count, limit: 24 } }),
+      ).rejects.toThrow();
+      expect(harness.personal.store.rows[0]?.status).toBe('pending');
+    }
+    // The third ends it, and does not throw: a refusal another try does not fix.
+    await runPersonalNotification(dutyOptions(harness), data, { retries: { count: 2, limit: 24 } });
+    expect(harness.personal.store.rows[0]).toMatchObject({
+      status: 'failed',
+      reason: 'provider_refused',
+    });
+
+    // An outage: retried until the queue's last try, which ends the row and still throws.
+    await own(harness, SOMEBODY_ELSE, OWNER);
+    harness.personal.channels.fail(CHANNEL, 'unavailable');
+    const next = await decide(harness, 'task.question.asked', (event) => event);
+    expect(next.callbacks).toHaveLength(1);
+    const outage = harness.personal.store.rows[1];
+    const outageData = {
+      duty: 'notify_personal' as const,
+      notification_id: outage?.id as string,
+      task_id: outage?.taskId as string,
+    };
+    await expect(
+      runPersonalNotification(dutyOptions(harness), outageData, {
+        retries: { count: 5, limit: 24 },
+      }),
+    ).rejects.toThrow();
+    expect(harness.personal.store.rows[1]?.status).toBe('pending');
+    await expect(
+      runPersonalNotification(dutyOptions(harness), outageData, {
+        retries: { count: 24, limit: 24 },
+      }),
+    ).rejects.toThrow();
+    expect(harness.personal.store.rows[1]).toMatchObject({
+      status: 'failed',
+      reason: 'retries_exhausted',
+    });
+    expect(harness.personal.channels.delivered).toHaveLength(0);
+  });
+
+  it('leaves a held row alone until its moment', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    await decide(harness, 'task.question.asked');
+    const [row] = harness.personal.store.rows;
+    harness.personal.store.hold(row?.id as Id, MONDAY_1600 as IsoDateTime);
+    const data = {
+      duty: 'notify_personal' as const,
+      notification_id: row?.id as string,
+      task_id: row?.taskId as string,
+    };
+    await runPersonalNotification(dutyOptions(harness), data, {});
+    expect(harness.personal.store.rows[0]?.status).toBe('pending');
+    expect(harness.personal.channels.delivered).toHaveLength(0);
+    // At its moment it is sent (no drain in between, so the question is still open).
+    moveTo(harness, MONDAY_1559);
+    await runPersonalNotification(dutyOptions(harness), data, {});
+    expect(harness.personal.store.rows[0]?.status).toBe('pending');
+    moveTo(harness, MONDAY_1600);
+    await runPersonalNotification(dutyOptions(harness), data, {});
+    expect(harness.personal.store.rows[0]?.status).toBe('delivered');
+  });
+
+  it('re-enqueues a row whose wake-up was lost once, then ends one that is still stranded', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    await own(harness, OWNER);
+    // The process dies between the commit and the enqueue: the callbacks never run.
+    await decide(harness, 'task.question.asked');
+    const recover = (jobs: PipelineHarness['jobs']) =>
+      recoverPersonalNotifications(
+        { unitOfWork: harness.memory, jobs },
+        { store: harness.personal.store },
+        { now: harness.clock.now(), limit: 50 },
+      );
+    // Younger than ten minutes: left alone.
+    moveTo(harness, '2026-06-05T16:09:00.000Z');
+    expect(await recover(harness.jobs)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+    moveTo(harness, '2026-06-05T16:11:00.000Z');
+    expect(await recover(harness.jobs)).toEqual({ found: 1, reEnqueued: 1, ended: 0 });
+    expect(harness.personal.store.rows[0]?.recoveryAttemptedAt).toBe('2026-06-05T16:11:00.000Z');
+    await harness.drain();
+    expect(harness.personal.store.rows[0]?.status).toBe('delivered');
+    expect(harness.personal.channels.delivered).toHaveLength(1);
+
+    // A second row whose re-enqueued wake-up is lost too: ended `failed: stranded` ten minutes on.
+    await own(harness, SOMEBODY_ELSE, OWNER);
+    await decide(harness, 'task.question.asked');
+    const lost = { enqueue: async () => 'lost' } as unknown as PipelineHarness['jobs'];
+    moveTo(harness, '2026-06-05T16:22:00.000Z');
+    expect(await recover(lost)).toEqual({ found: 1, reEnqueued: 1, ended: 0 });
+    moveTo(harness, '2026-06-05T16:31:00.000Z');
+    expect(await recover(lost)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+    moveTo(harness, '2026-06-05T16:33:00.000Z');
+    expect(await recover(lost)).toEqual({ found: 1, reEnqueued: 0, ended: 1 });
+    expect(harness.personal.store.rows[1]).toMatchObject({ status: 'failed', reason: 'stranded' });
+    expect(await recover(lost)).toEqual({ found: 0, reEnqueued: 0, ended: 0 });
+  });
+
+  it('sends a shadow task’s message as the executor’s would_have, reaching nobody', async () => {
+    const { harness } = await askedOnFriday();
+    seed(harness);
+    const opened = await harness.personal.channels.open(CHANNEL);
+    expect(opened).not.toBeNull();
+    const outcome = await sendPersonalMessage({
+      executor: harness.personal.channels.executor,
+      channel: opened?.channel as NonNullable<typeof opened>['channel'],
+      redactor: exactSecretRedactor([]),
+      message: { recipient: 'owner@example.test', subject: 'A subject', text: 'A text' },
+      mode: 'shadow',
+      projectId: PROJECT,
+      taskId: taskOf(harness).task.id,
+      idempotencyKey: 'personal:shadow-case',
+      payload: { provider: 'fake-notification' },
+    });
+    expect(outcome.status).toBe('would_have');
+    expect(harness.personal.channels.delivered).toHaveLength(0);
+    // …and a normal one does reach the channel (the counter moves).
+    await sendPersonalMessage({
+      executor: harness.personal.channels.executor,
+      channel: opened?.channel as NonNullable<typeof opened>['channel'],
+      redactor: exactSecretRedactor([]),
+      message: { recipient: 'owner@example.test', subject: 'A subject', text: 'A text' },
+      mode: 'normal',
+      projectId: PROJECT,
+      taskId: taskOf(harness).task.id,
+      idempotencyKey: 'personal:normal-case',
+      payload: { provider: 'fake-notification' },
+    });
+    expect(harness.personal.channels.delivered).toHaveLength(1);
   });
 });

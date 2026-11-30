@@ -75,6 +75,7 @@ import {
   pipeline as pipelineAdapters,
   redaction as redactionAdapters,
 } from '@platform/infrastructure';
+import type { ProviderRegistration } from '@platform/integrations';
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { agentRunEnvironment } from './agent.js';
@@ -115,6 +116,7 @@ import {
   createOnboardingCommands,
   createRediscoveryGate,
 } from './onboarding.js';
+import { createPersonalChannels } from './personal-channels.js';
 import {
   composeIntegrationStack,
   composePipeline,
@@ -1431,6 +1433,21 @@ export const startRuntime = async (options: StartRuntimeOptions = {}): Promise<S
       // registrations its registry holds (`smtp` since S-31.2).
       notificationChannelTesting,
       platformEmail,
+      // S-31.5: a person's own *Send test* and channel states, through the same executor.
+      personalChannels:
+        stack === null
+          ? null
+          : createPersonalChannels({
+              pool: database.pool,
+              secretKey: config.secretKey,
+              registrations: () =>
+                stack.registry.list(
+                  'notification',
+                ) as readonly ProviderRegistration<'notification'>[],
+              executor: stack.executor,
+              platformRedactor: stack.platformRedactor,
+              logger: loggerPort,
+            }),
       shadow: shadowCommands,
       taskStart,
       projectConfig,

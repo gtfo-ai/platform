@@ -97,6 +97,12 @@ export interface FakeNotificationOptions {
    * as S-31.1 built it; `send_to_self` makes it the email channel's real send.
    */
   readonly adminTest?: 'probe' | 'send_to_self';
+  /**
+   * Where delivered messages are kept — shared across every adapter a registration builds (S-31.5:
+   * the loader builds one per call, so a test reads the log it handed the registration). Absent:
+   * this adapter's own.
+   */
+  readonly log?: (NotificationMessage & { readonly message_id: string })[];
   readonly now?: () => string;
 }
 
@@ -129,7 +135,7 @@ export const createFakeNotificationChannel = (
   );
   const now = options.now ?? (() => new Date().toISOString());
   const unreachable = new Set(options.unreachable ?? []);
-  const log: (NotificationMessage & { readonly message_id: string })[] = [];
+  const log: (NotificationMessage & { readonly message_id: string })[] = options.log ?? [];
   /** The provider's own words on a failure — the credential in them, as divergence 1 says. */
   const failureText = (): string =>
     `535 authentication failed for ${options.host} with password ${options.password}`;
@@ -193,7 +199,7 @@ export const createFakeNotificationChannel = (
  * registration's does; the catalogue judges the account's document without it.
  */
 export const fakeNotificationRegistration = (
-  script: Pick<FakeNotificationOptions, 'failure' | 'unreachable' | 'adminTest'> = {},
+  script: Pick<FakeNotificationOptions, 'failure' | 'unreachable' | 'adminTest' | 'log'> = {},
 ): ProviderRegistration<'notification'> => ({
   id: FAKE_NOTIFICATION_PROVIDER,
   type: 'notification',

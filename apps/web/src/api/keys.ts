@@ -57,6 +57,8 @@ export const queryKeys = {
   workerDevice: (userCode: string) => ['workers', 'device', userCode] as const,
   /** S-28.6: your limit on tasks in flight, and every person's (an administrator's). */
   myTaskLimit: ['me', 'task-limit'] as const,
+  /** S-31.5: the caller's own notification matrix and channel states. */
+  myNotificationPreferences: ['me', 'notification-preferences'] as const,
   orgTaskLimits: ['org', 'task-limits'] as const,
   /**
    * WP-41. Keyed by the filters, because a range and a bucket are two different answers rather than

@@ -37,6 +37,7 @@ import { addMs, FEATURE_TEMPLATE, SHIPPED_TEMPLATES } from '@platform/domain';
 import {
   eventing,
   jobs as jobsAdapters,
+  notify as notifyAdapters,
   pipeline as pipelineAdapters,
   recovery as recoveryAdapters,
 } from '@platform/infrastructure';
@@ -109,6 +110,8 @@ const composed = async () => {
           throw new Error('no approval path reads a run stream');
         },
       },
+      // S-31.5: the owner's personal reminder is decided on the real tables (no owner here).
+      personalNotifications: { store: notifyAdapters.createPostgresPersonalNotificationStore() },
       jobs: runtime.jobs,
       calendar,
       settings: staticProjectSettings((id) => defaultProjectSettings(id)),

@@ -44,6 +44,8 @@ import { runApprovalSettled } from '../notify/approval-settled.js';
 import { runNotification } from '../notify/duty.js';
 import type { NotifyOptions } from '../notify/options.js';
 import { runOrganisationNotification } from '../notify/organisation.js';
+import { runPersonalNotification } from '../notify/personal-duty.js';
+import type { PersonalNotificationOptions } from '../notify/personal-ports.js';
 import { runQuestionSettled } from '../notify/question-settled.js';
 import { outboundDutyExhaustionOf } from '../ports/job-exhaustion.js';
 import type { JobContext, JobHandler } from '../ports/jobs.js';
@@ -113,6 +115,14 @@ export interface PipelineOutboundOptions
    * Absent, the `platform_merge` duty merges nothing and logs why.
    */
   readonly platformMerge?: PlatformMergePorts;
+  /**
+   * S-31.5 (TD-039 decision 5): the personal notifications' store and channels, for the
+   * `notify_personal` duty. Optional here only because a test of another duty builds this handler
+   * by hand; `createPipelineRuntime` always passes the runtime's own, which is required there.
+   * Absent, a `notify_personal` wake-up is logged and left — its row stays `pending` for the
+   * recovery pass.
+   */
+  readonly personalNotifications?: PersonalNotificationOptions;
 }
 
 /**
@@ -228,6 +238,19 @@ const dispatchOutbound =
       // WP-79: a human's way into Ready, judged by the branch head — a payload of its own, narrowed
       // here like the organisation's.
       await runReadyHeadCheck(options, data);
+      return;
+    }
+    if (data.duty === 'notify_personal') {
+      // S-31.5: one personal notification — a payload of its own (the row id), narrowed here.
+      const personal = options.personalNotifications;
+      if (personal === undefined) {
+        logger.warn(
+          { job_id: job.id, notification_id: data.notification_id },
+          'a personal notification was enqueued to a process composed without personal notifications; its row stays pending for the recovery pass',
+        );
+        return;
+      }
+      await runPersonalNotification({ ...options, personalNotifications: personal }, data, job);
       return;
     }
     if (data.duty === 'approval_refused') {

@@ -69,6 +69,7 @@ const READY: Readonly<
   session: (section) => section.getByText('operator@example.invalid'),
   keyboard: (section) => section.getByRole('checkbox'),
   accounts: (section) => section.getByRole('button', { name: 'Link an account' }),
+  'my-notifications': (section) => section.locator('[data-personal-channel="fake-notification"]'),
   password: (section) => section.getByLabel('Current password'),
 };
 

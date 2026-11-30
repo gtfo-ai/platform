@@ -57,6 +57,7 @@ import type {
   ClaudeRunner,
   GitProviderPort,
   Jobs,
+  NotificationMessage,
   PlatformToolPort,
   RunSpec,
 } from '@platform/application';
@@ -102,6 +103,7 @@ import {
   fakeErrorsRegistration,
   fakeGitRegistration,
   fakeLogsRegistration,
+  fakeNotificationRegistration,
   fakeTaskManagementRegistration,
 } from '@platform/integrations';
 import type pg from 'pg';
@@ -303,6 +305,12 @@ export interface PipelineE2E {
   readonly tickets: ReturnType<typeof createFakeTaskManagement>;
   /** The chat provider the notification band posts through (WP-32). */
   readonly chat: ReturnType<typeof createFakeCommunication>;
+  /**
+   * Every personal notification the fake notification channel delivered (S-31.5), in order — one
+   * log across every adapter the loader builds. A case seeds the channel's row itself
+   * (`fake-notification`, sealed under {@link APP_SECRET_KEY}); the registration is always there.
+   */
+  readonly personalSent: readonly (NotificationMessage & { readonly message_id: string })[];
   /** The error tracker's double (WP-89), empty unless `observability.errors` seeded it. */
   readonly errors: ReturnType<typeof createFakeObservabilityErrors>;
   readonly projectId: Id;
@@ -1047,6 +1055,8 @@ export const startPipeline = async (options: StartPipelineOptions): Promise<Pipe
     integrationId: CHAT_INTEGRATION_ID,
     channels: [CHAT_CHANNEL],
   });
+  // S-31.5: the personal notification channel's one delivered log, shared by every adapter.
+  const personalSent: (NotificationMessage & { readonly message_id: string })[] = [];
   // WP-89: the bug pre-fetch's two doubles, empty unless the test seeds them.
   const errorTracker = createFakeObservabilityErrors({
     integrationId: ERRORS_INTEGRATION_ID,
@@ -1452,6 +1462,8 @@ export const startPipeline = async (options: StartPipelineOptions): Promise<Pipe
         // binding, and the pre-fetch reads the `bindings` table.
         fakeErrorsRegistration({ port: errorTracker, token: ERRORS_BINDING_TOKEN }),
         fakeLogsRegistration({ port: logStore, token: LOGS_BINDING_TOKEN }),
+        // S-31.5: the personal notification channel, built per call by the production opener.
+        fakeNotificationRegistration({ log: personalSent }),
         ...(options.sentry === undefined
           ? []
           : [
@@ -1663,6 +1675,7 @@ export const startPipeline = async (options: StartPipelineOptions): Promise<Pipe
     git,
     tickets,
     chat,
+    personalSent,
     errors: errorTracker,
     projectId,
     userId,

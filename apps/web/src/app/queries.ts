@@ -1130,6 +1130,39 @@ export const useNotificationChannelCommands = () => {
   };
 };
 
+/** The caller's own notification matrix and their state on each channel (S-31.5). */
+export const useMyNotificationPreferences = () => {
+  const { endpoints } = useServices();
+  return useQuery({
+    queryKey: [...queryKeys.myNotificationPreferences],
+    queryFn: () => endpoints.myNotificationPreferences(),
+    retry: false,
+  });
+};
+
+/** Setting a cell and the caller's own *Send test* (S-31.5). */
+export const useMyNotificationCommands = () => {
+  const { endpoints } = useServices();
+  const queryClient = useQueryClient();
+  return {
+    set: useMutation({
+      mutationFn: (body: Parameters<typeof endpoints.setMyNotificationPreferences>[0]) =>
+        endpoints.setMyNotificationPreferences(body),
+      onSuccess: (answer) => {
+        queryClient.setQueryData([...queryKeys.myNotificationPreferences], answer);
+      },
+    }),
+    test: useMutation({
+      mutationFn: () => endpoints.testMyNotifications(),
+      onSettled: async () => {
+        await queryClient.invalidateQueries({
+          queryKey: [...queryKeys.myNotificationPreferences],
+        });
+      },
+    }),
+  };
+};
+
 export const useIntegrations = () => {
   const { endpoints } = useServices();
   return useQuery({

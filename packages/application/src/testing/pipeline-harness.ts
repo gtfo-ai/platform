@@ -82,6 +82,7 @@ import type { StageRunPlanner } from '../pipeline/stage-executor.js';
 import { createRunStopReasons } from '../pipeline/stop-reasons.js';
 import { unfinishedWorkExportFor } from '../pipeline/unfinished-work.js';
 import type { DependencyMetadataPort } from '../ports/dependency-metadata.js';
+import type { StoredEvent } from '../ports/event-store.js';
 import type { SecretRedactor } from '../ports/integrations/audit.js';
 import { IntegrationError } from '../ports/integrations/common.js';
 import type { CommunicationPort } from '../ports/integrations/communication.js';
@@ -130,6 +131,12 @@ import {
   createMemoryNotificationStore,
   type MemoryNotificationStore,
 } from './memory-notifications.js';
+import {
+  createMemoryPersonalChannels,
+  createMemoryPersonalNotificationStore,
+  type MemoryPersonalChannels,
+  type MemoryPersonalNotificationStore,
+} from './memory-personal-notifications.js';
 import {
   createMemoryPipelineStore,
   type MemoryPipelineStore,
@@ -937,6 +944,15 @@ export interface PipelineHarness {
   readonly integrations: PipelineIntegrations;
   /** The notification outbox the band writes to, and the chat double, when one was asked for. */
   readonly notifications: MemoryNotificationStore;
+  /**
+   * Personal notifications (S-31.5): the store the decision writes (seed its channels, users and
+   * preferences) and the channels the `notify_personal` duty delivers through.
+   */
+  readonly personal: {
+    readonly store: MemoryPersonalNotificationStore;
+    readonly channels: MemoryPersonalChannels;
+    readonly readEvent: (position: number) => Promise<StoredEvent | null>;
+  };
   readonly communication: HarnessCommunication | null;
   /** The organisation's own chat account, when one was asked for (WP-65). */
   readonly organisationCommunication: HarnessCommunication | null;
@@ -1731,19 +1747,33 @@ export const createPipelineHarness = (options: HarnessOptions = {}): PipelineHar
   // at every admission of a task on the bootstrap template, so a harness without it could not drive
   // the cap at all.
   const bootstrap = createMemoryHistoryBootstrapStore({ now: () => clock.now() });
+  // S-31.5: the personal notifications' channels go through the same executor as every binding of
+  // this harness, so the shadow guard, the audit and the idempotency store a send meets are
+  // production's.
+  const harnessExecutor = createIntegrationActionExecutor({
+    // Declared open on purpose (WP-51): this file is not about the egress allow-list, and an
+    // omitted policy is not a thing `IntegrationActionExecutorOptions` permits.
+    egress: allowAnyIntegrationHost(),
+    auditLog: audit,
+    redactor: exactSecretRedactor([]),
+    // `autoAdvance`, or a rate-limit or backoff sleep inside the executor waits on a clock
+    // nothing drives and the test hangs rather than fails.
+    timer: createVirtualTimer({ autoAdvance: true }),
+    clock: { now: () => clock.now() },
+    idempotencyStore: idempotency,
+  });
+  const personalStore = createMemoryPersonalNotificationStore();
+  const personalChannels = createMemoryPersonalChannels({
+    executor: harnessExecutor,
+    store: personalStore,
+  });
+  const personal = {
+    store: personalStore,
+    channels: personalChannels,
+    readEvent: async (position: number) => memory.store.readAt(position),
+  };
   const integrations: PipelineIntegrations = {
-    executor: createIntegrationActionExecutor({
-      // Declared open on purpose (WP-51): this file is not about the egress allow-list, and an
-      // omitted policy is not a thing `IntegrationActionExecutorOptions` permits.
-      egress: allowAnyIntegrationHost(),
-      auditLog: audit,
-      redactor: exactSecretRedactor([]),
-      // `autoAdvance`, or a rate-limit or backoff sleep inside the executor waits on a clock
-      // nothing drives and the test hangs rather than fails.
-      timer: createVirtualTimer({ autoAdvance: true }),
-      clock: { now: () => clock.now() },
-      idempotencyStore: idempotency,
-    }),
+    executor: harnessExecutor,
     git:
       gitPort === null
         ? null
@@ -1954,6 +1984,8 @@ export const createPipelineHarness = (options: HarnessOptions = {}): PipelineHar
     // WP-276: `drain` plays the claimant too, so no poll claims behind a case's back.
     claimantDrivenBy: 'caller',
     notifications,
+    // S-31.5: required by the runtime, as production composes it.
+    personalNotifications: personal,
     timezone: options.timezone ?? 'UTC',
     organisation,
     heldConnections,
@@ -2271,6 +2303,7 @@ export const createPipelineHarness = (options: HarnessOptions = {}): PipelineHar
     bus,
     store,
     jobs,
+    personal,
     commands,
     humanCommands,
     runtime,

@@ -686,14 +686,32 @@ export interface ApprovalRefusedData {
 }
 
 /**
+ * One wake-up of `notify_personal` (S-31.5, `notify/personal-duty.ts`): one `personal_notifications`
+ * row to send. A payload of its own, like {@link ApprovalRefusedData}: a reminder has no cause event,
+ * and the recovery pass re-enqueues a row with nothing but the row — so the row id is the wake-up,
+ * and the duty reads everything else back.
+ */
+export interface PersonalNotificationData {
+  readonly duty: 'notify_personal';
+  readonly notification_id: string;
+  readonly task_id: string;
+  /** A reminder's question or approval, so the send re-checks that one (absent on a recovery). */
+  readonly reminder_of?: string;
+  readonly reminder_aggregate?: 'question' | 'approval';
+  readonly [key: string]: unknown;
+}
+
+/**
  * Everything `pipeline.outbound` carries: a project's duty, the organisation's one, a human's way
- * into Ready waiting to be judged (WP-79), or a refused chat approval's answer (S-25.9).
+ * into Ready waiting to be judged (WP-79), a refused chat approval's answer (S-25.9), or one
+ * personal notification (S-31.5).
  */
 export type OutboundJobData =
   | PipelineOutboundData
   | OrganisationOutboundData
   | ReadyHeadCheckData
-  | ApprovalRefusedData;
+  | ApprovalRefusedData
+  | PersonalNotificationData;
 
 /** {@link enqueueOutbound} for `approval_refused`; called after the ingress's commit. */
 export const enqueueApprovalRefused = async (

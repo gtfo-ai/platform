@@ -1209,6 +1209,29 @@ describe('the client’s endpoint list against the server’s router', () => {
     expect(`${response.statusCode} ${body.error?.code ?? ''}`).toBe('401 unauthenticated');
   }, 15_000);
 
+  it('names a person’s own notification paths and refuses an anonymous caller on each (S-31.5)', async () => {
+    const paths = clientPaths(
+      coreClientFiles().map((path) => ({
+        path,
+        source: readSource(path),
+      })),
+    );
+    for (const path of ['/api/me/notification-preferences', '/api/me/notifications/test']) {
+      expect(paths).toContain(path);
+    }
+    for (const [method, url] of [
+      ['GET', '/api/me/notification-preferences'],
+      ['PUT', '/api/me/notification-preferences'],
+      ['POST', '/api/me/notifications/test'],
+    ] as const) {
+      const response = await app.inject({ method, url });
+      const body = response.json() as ApiErrorBody;
+      expect(`${method} ${url} ${response.statusCode} ${body.error?.code ?? ''}`).toBe(
+        `${method} ${url} 401 unauthenticated`,
+      );
+    }
+  }, 15_000);
+
   it('refuses an anonymous caller on every served path that is not deliberately public', async () => {
     const paths = clientPaths(
       coreClientFiles().map((path) => ({

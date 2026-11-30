@@ -44,6 +44,7 @@ import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   pathPatternSchema,
+  personalNotificationClassSchema,
   runStatusSchema,
   runTerminalReasonSchema,
   sequenceSchema,
@@ -668,6 +669,77 @@ export const emailVerificationRequestedSchema = z.strictObject({
   email: nonEmptyStringSchema,
   /** How long the link is valid. */
   expires_in_seconds: z.int().positive(),
+});
+
+// ── A person's own notifications (BD-036, TD-039 decisions 5–6, S-31.5) ─────
+
+/**
+ * Where a person stands on one configured channel, as their settings show it:
+ *
+ *  - `ready` — a message reaches them;
+ *  - `unverified` — email: their address is not verified, so nothing is sent (TD-039 decision 4);
+ *  - `not_linked` — Telegram or Slack: they have not linked an account on this channel;
+ *  - `unreachable` — the provider refused them before (a Telegram user who blocked the bot);
+ *  - `unavailable` — the channel cannot be built by this process (its configuration does not parse,
+ *    or no process composed the integration stack).
+ */
+export const personalChannelStateSchema = z.enum([
+  'ready',
+  'unverified',
+  'not_linked',
+  'unreachable',
+  'unavailable',
+]);
+
+/** One live channel of the organisation, and the caller's state on it. */
+export const personalNotificationChannelSchema = z.strictObject({
+  channel_id: idSchema,
+  provider: nonEmptyStringSchema,
+  display_name: nonEmptyStringSchema,
+  state: personalChannelStateSchema,
+});
+
+/** One cell of the matrix: a class on a channel's provider, on or off. */
+export const notificationPreferenceSchema = z.strictObject({
+  class: personalNotificationClassSchema,
+  provider: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z][a-z0-9-]*$/),
+  enabled: z.boolean(),
+});
+
+/**
+ * `GET /api/me/notification-preferences` — the six classes, the organisation's live channels with
+ * the caller's state on each, and every class × channel cell (a cell the caller never set is its
+ * default, on — BD-036's amendment item 1).
+ */
+export const notificationPreferencesResponseSchema = z.strictObject({
+  classes: z.array(personalNotificationClassSchema),
+  channels: z.array(personalNotificationChannelSchema),
+  preferences: z.array(notificationPreferenceSchema),
+});
+
+/** `PUT /api/me/notification-preferences` — the cells to set; a cell left out keeps its value. */
+export const putNotificationPreferencesRequestSchema = z.strictObject({
+  preferences: z.array(notificationPreferenceSchema).min(1).max(64),
+});
+
+/** One channel's answer to a person's own *Send test*. */
+export const personalNotificationTestResultSchema = z.strictObject({
+  channel_id: idSchema,
+  provider: nonEmptyStringSchema,
+  outcome: z.enum(['delivered', 'skipped', 'failed']),
+  /** Why it was skipped (`unverified`, `not_linked`, `unreachable`, `unavailable`); `null` otherwise. */
+  reason: personalChannelStateSchema.nullable(),
+  /** A failure's one line, redacted with the channel's own credentials; render it as text. */
+  detail: z.string().nullable(),
+});
+
+/** `POST /api/me/notifications/test` — one result per channel the caller has any class on for. */
+export const personalNotificationTestResponseSchema = z.strictObject({
+  results: z.array(personalNotificationTestResultSchema),
 });
 
 // ── Projects and configuration ───────────────────────────────────────────────
@@ -4623,6 +4695,16 @@ export type RetireNotificationChannelResponse = z.infer<
 >;
 export type TestNotificationChannelResponse = z.infer<typeof testNotificationChannelResponseSchema>;
 export type EmailVerificationRequested = z.infer<typeof emailVerificationRequestedSchema>;
+export type PersonalChannelState = z.infer<typeof personalChannelStateSchema>;
+export type PersonalNotificationChannel = z.infer<typeof personalNotificationChannelSchema>;
+export type NotificationPreference = z.infer<typeof notificationPreferenceSchema>;
+export type NotificationPreferencesResponse = z.infer<typeof notificationPreferencesResponseSchema>;
+export type PutNotificationPreferencesRequest = z.infer<
+  typeof putNotificationPreferencesRequestSchema
+>;
+export type PersonalNotificationTestResponse = z.infer<
+  typeof personalNotificationTestResponseSchema
+>;
 export type TestIntegrationResponse = z.infer<typeof testIntegrationResponseSchema>;
 export type IntegrationProviderConfigField = z.infer<typeof integrationProviderConfigFieldSchema>;
 export type IntegrationProvider = z.infer<typeof integrationProviderSchema>;

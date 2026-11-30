@@ -143,6 +143,18 @@ const VISIBILITY_CLASSES: Readonly<Record<string, Classified>> = {
     class: 'unchanged',
     why: 'admin-only, org-scoped: names no project (item 5)',
   },
+  'GET /api/me/notification-preferences': {
+    class: 'unchanged',
+    why: 'the caller’s own settings and the organisation’s channels; names no project (S-31.5)',
+  },
+  'PUT /api/me/notification-preferences': {
+    class: 'unchanged',
+    why: 'sets the caller’s own cells; names no project (S-31.5)',
+  },
+  'POST /api/me/notifications/test': {
+    class: 'unchanged',
+    why: 'a test to the caller’s own addresses; names no project (S-31.5)',
+  },
   'GET /api/org/dead-letters': { class: 'unchanged', why: 'admin-only (item 5)' },
   'POST /api/org/dead-letters/:position/requeue': {
     class: 'unchanged',

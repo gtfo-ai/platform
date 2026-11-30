@@ -34,7 +34,8 @@
  * | a live task created before S-26.1 whose ticket never changed (BACKLOG 1510) | — | its tracker assignee, never read: the held-ticket callout cannot say who holds the ticket | **here** — `owner_backfill`, in `./owner-backfill.ts`: the `owner_sync` duty per claimed attempt (`tasks.owner_backfill_attempts`, at most three, 15 min then 2 h apart), settled by a definitive read or the third failure, at most twenty a pass |
  * | a task waiting at Ready from before S-28.13, or one whose provider said "not mergeable now" (M28 ruling R3b) | — | the platform's own review threads stay open and the page says *ready to merge* while the provider refuses the merge | **here** — `ready_merge_check`, in `./ready-merge-check.ts`: the duty per claimed task, once with no record and again ten minutes after a claim that did not read "mergeable", at most twenty a pass |
  * | a budget approval an earlier build asked on fewer than three finished tasks (S-28.16, M28 ruling B2) | — | a task parked for a person's go-ahead on a mean of one or two tasks, which this build never asks about | **here** — `budget_approval_settle`, in `./budget-approval-settle.ts`: settled through the Approval aggregate as no longer required (`auto_decided`, no decider), the task goes on; one-off because nothing below the floor is asked any more, at most twenty a pass |
- * | a create answer the runner never received (WP-103) | **286** | a run container, sidecar, network and control directory nobody holds a handle for | `./orphan-workspaces.ts`, on **the runner's own timer** at this pass's interval — it needs the launcher client, which only a process configured to run agents holds, while this pass rides a job any worker takes |
+ * | a personal notification's `notify_personal` wake-up (S-31.5, TD-039 decision 5) | — | one message to a task's owner: the row stays `pending` and nobody is told | **here** — `personal_notification`, in `./personal-notification.ts`: re-enqueued once ten minutes after its moment (`held_until` when held) under `recovery_attempted_at`, then ended `failed: stranded` |
+| a create answer the runner never received (WP-103) | **286** | a run container, sidecar, network and control directory nobody holds a handle for | `./orphan-workspaces.ts`, on **the runner's own timer** at this pass's interval — it needs the launcher client, which only a process configured to run agents holds, while this pass rides a job any worker takes |
  *
  * …plus three rows that are **not** lost wake-ups at all and ride the same pass because each is the
  * other half of one of them: `task_ask_run` (**121**), a question still `pending` whose run is
@@ -195,6 +196,11 @@ import {
   type OwnerBackfillRecoverySite,
   recoverOwnerBackfill,
 } from './owner-backfill.js';
+import {
+  PERSONAL_NOTIFICATION_SITE,
+  type PersonalNotificationRecoverySite,
+  recoverPersonalNotifications,
+} from './personal-notification.js';
 import {
   READY_MERGE_CHECK_SITE,
   type ReadyMergeCheckRecoverySite,
@@ -521,6 +527,14 @@ export interface StrandedRecoveryOptions {
    * **Absent is "such an approval keeps waiting for a person"**.
    */
   readonly budgetApprovalSettle?: BudgetApprovalSettleRecoverySite;
+  /**
+   * S-31.5 (TD-039 decision 5): a personal notification still `pending` ten minutes after its
+   * moment — its wake-up lost between the decision's commit and the enqueue, or its last try
+   * expired — re-enqueued once and then ended `failed: stranded` (`./personal-notification.ts`).
+   * **Absent is "such a row stays pending and its owner is never told"**. Optional for the reason
+   * `credentials` is: its wake-up is a `pipeline.outbound` duty.
+   */
+  readonly personalNotifications?: PersonalNotificationRecoverySite;
   readonly logger?: Logger;
 }
 
@@ -1199,6 +1213,25 @@ export const runStrandedRecovery = async (
       found: checked.found,
       reEnqueued: checked.enqueued,
       ended: 0,
+    });
+  }
+
+  if (options.personalNotifications !== undefined) {
+    // A re-enqueue per unattempted row under its mark, an ending per row whose attempt did not take.
+    const personal = await recoverPersonalNotifications(
+      {
+        unitOfWork: options.unitOfWork,
+        jobs: options.jobs,
+        ...(options.logger === undefined ? {} : { logger: options.logger }),
+      },
+      options.personalNotifications,
+      { now, limit },
+    );
+    sites.push({
+      site: PERSONAL_NOTIFICATION_SITE,
+      found: personal.found,
+      reEnqueued: personal.reEnqueued,
+      ended: personal.ended,
     });
   }
 

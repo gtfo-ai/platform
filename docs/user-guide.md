@@ -2158,7 +2158,7 @@ command records nothing.
 **Settings** — the gear in the top bar, also in the account menu — is one page per section, picked from the list on the
 left (on a phone, a one-line menu above the section that names the one you are on) — **Policies ·
 Notifications · Notification channels · Date & time · Budgets · Users · Linked accounts · Integrations · Workers · Audit log · Stuck
-events · Failed background jobs · Instance · Session · Keyboard shortcuts · Your accounts · Password** — grouped as
+events · Failed background jobs · Instance · Session · Keyboard shortcuts · Your accounts · Your notifications · Password** — grouped as
 *Organisation*, *People*, *Admin*, *Operations* and *Personal*. **Opening Settings opens the first
 section your role may change**: *Policies* for an administrator, *Budgets* for a maintainer,
 *Keyboard shortcuts* for everybody else. An address that is no section (a mistyped
@@ -2223,6 +2223,23 @@ administrator; anybody else who opens one of their addresses lands where *Settin
   **Unlink** (it asks first; answers and approvals from that account stop counting as yours, and a
   task you already own stays yours until the ticket's assignee changes), and **Link an account**,
   below.
+- **Your notifications** — what reaches you, personally, about **tasks you own**, and only when
+  one waits for you: **Needs you** (your task was escalated to a person), **A question** (an agent
+  asked something), **Approval waiting**, **Reminder** (a question or approval of yours still
+  waiting), **QA waiting** (your task entered the QA stage) and **Ready for you to merge** (your task
+  is ready, on a project where a person merges). Started, returned, completed, cancelled and budget
+  messages never reach you here — the project's chat channel has those. A **table** has one row per
+  kind and one column per channel an administrator set up (*Notification channels*); **every box is
+  ticked until you untick it**, and a change saves as you click. Above it, each channel says where
+  you stand on it — **Ready**, or what is wrong, why, and what to do: an email address that is **not
+  verified** (nothing is sent to it), an account **not linked** on Telegram or Slack, a channel that
+  **refused** your last message (you may have blocked the bot), or a channel this server cannot use.
+  **Send test** sends one test message to you on each channel you have anything ticked on, and says
+  per channel whether it was sent, skipped (and why) or refused. You are never told about a task you
+  do not own, and never about something you did yourself; owning the task is enough — you are told
+  even if you cannot see its project on the board. A message is plain text: the ticket key and
+  title quoted, what it needs, and one link, to the task's page. With no channel set up, the section
+  says so, and you are told on the board only.
 - **Password** — change the password you sign in with: your **current password**, the **new
   password** (at least 12 characters) twice, and **Sign out my other sessions**, on by default —
   every other browser signed in as you is signed out, this one stays signed in. A wrong current

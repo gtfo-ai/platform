@@ -56,6 +56,7 @@ import underPressure from '@fastify/under-pressure';
 import type {
   Broadcast,
   DeadLetterCommands,
+  PersonalChannels,
   ProjectSettingsPort,
   RemoteRunCalls,
   RemoteRuns,
@@ -68,6 +69,7 @@ import {
   redaction as redactionAdapters,
   secrets as secretAdapters,
 } from '@platform/infrastructure';
+import { findShippedProvider } from '@platform/integrations';
 import {
   type FastifyBaseLogger,
   type FastifyInstance,
@@ -131,6 +133,12 @@ import {
   projectExists,
   upsertIdentityMapping,
 } from './queries/identity-queries.js';
+import {
+  listLiveNotificationChannels,
+  readNotificationPreferences,
+  recipientOf,
+  saveNotificationPreferences,
+} from './queries/notification-preference-queries.js';
 import { unassignedTakersOf } from './queries/offer-waiting.js';
 import {
   assertBindingItemsWritable,
@@ -204,6 +212,7 @@ import {
   type NotificationChannelTesting,
   registerNotificationChannelRoutes,
 } from './routes/notification-channels.js';
+import { registerNotificationPreferenceRoutes } from './routes/notification-preferences.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { type ReadinessReport, registerOpsRoutes } from './routes/ops.js';
 import { registerOrgRoutes } from './routes/org.js';
@@ -319,6 +328,12 @@ export interface BuildAppOptions {
    * `null`: `POST /api/me/email-verification` is served and answers `503` by name.
    */
   readonly platformEmail?: PlatformEmail | null;
+  /**
+   * A person's own *Send test* and the channel states their settings show (S-31.5): the channels,
+   * opened with their own credentials through the process's one executor. Absent or `null`: the
+   * settings are served with every channel `unavailable`, and the test answers `503` by name.
+   */
+  readonly personalChannels?: PersonalChannels | null;
   /**
    * Shadow mode's batch command (WP-34), or `null` for a process that composed no pipeline.
    *
@@ -1219,6 +1234,26 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
       secretKey: config.secretKey,
       integrationHosts: config.integrationHosts,
       testing: options.notificationChannelTesting ?? null,
+    });
+    // S-31.5 (BD-036, TD-039 decisions 5 and 8): a person's own notification settings and test.
+    await registerNotificationPreferenceRoutes(app, {
+      queries: {
+        projectRole: async (projectId, userId) =>
+          findProjectRole(options.database, projectId, userId),
+        visibleProjects,
+        channels: async () => listLiveNotificationChannels(options.database),
+        preferences: async (userId) => readNotificationPreferences(options.database, userId),
+        save: async (input) => saveNotificationPreferences(options.database, input),
+        recipient: async (input) => recipientOf(options.database, input),
+        recordTest: async (input) =>
+          recordHumanAction(options.database, {
+            userId: input.userId,
+            action: 'notification.test',
+            params: { results: input.results.map((result) => ({ ...result })) },
+          }),
+      },
+      channels: options.personalChannels ?? null,
+      displayName: (provider) => findShippedProvider(provider)?.displayName ?? provider,
     });
     // WP-34: shadow mode's one command and two reads (product/10:20). The eight database functions
     // are bound here so the route module names none of them (`routes/shadow.ts`'s `ShadowQueries`).

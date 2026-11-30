@@ -90,6 +90,11 @@ const YourAccounts = lazy(async () => ({
  * *Notification channels* (S-31.1) is its own chunk too: an administrator opens it rarely, and it
  * renders a provider's setup guide through the markdown reader.
  */
+/** *Your notifications* (S-31.5) — a person's own matrix, a chunk of its own like *Your accounts*. */
+const MyNotifications = lazy(async () => ({
+  default: (await import('./my-notifications.js')).MyNotifications,
+}));
+
 const NotificationChannels = lazy(async () => ({
   default: (await import('./notification-channels.js')).NotificationChannels,
 }));
@@ -306,6 +311,17 @@ const SECTION: Readonly<Record<OrgSettingsSectionId, () => ReactElement>> = {
     <Suspense fallback={<Loading label="Loading your accounts…" />}>
       <YourAccounts />
     </Suspense>
+  ),
+  'my-notifications': () => (
+    <>
+      <SettingsSectionHeader
+        title="Your notifications"
+        description="Which of your own task’s waits reach you, and on which channel."
+      />
+      <Suspense fallback={<Loading label="Loading your notifications…" />}>
+        <MyNotifications />
+      </Suspense>
+    </>
   ),
   policies: () => (
     <>

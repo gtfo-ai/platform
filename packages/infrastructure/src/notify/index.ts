@@ -5,3 +5,4 @@
  * defer rather than drop.
  */
 export * from './postgres-notification-store.js';
+export * from './postgres-personal-notification-store.js';
