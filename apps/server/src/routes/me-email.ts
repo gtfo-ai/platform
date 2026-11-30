@@ -21,7 +21,7 @@
  *
  * Every refusal says what happened, why and what to do next: already verified, no email channel
  * set up (an administrator's step), too many asks (when to try again), the email server refused
- * (its answer, redacted with the channel's credentials).
+ * (a sentence only: the server's answer is the administrator's, on the channel's health).
  */
 import { IntegrationError } from '@platform/application';
 import { apiErrorSchema, emailVerificationRequestedSchema } from '@platform/contracts';
@@ -150,7 +150,7 @@ export const registerMeEmailRoutes = async (
       schema: {
         summary: 'Send yourself the link that verifies your email address',
         description:
-          'Personal email is sent only to a verified address (TD-039 decision 4). This sends Better Auth’s verification link to **the signed-in person’s own address** over the organisation’s email channel; opening it (`GET /api/auth/verify-email`) verifies the address. The link is valid one hour and is never in this answer. `409 email_already_verified`; `409 email_channel_not_configured` when no administrator has set up the email channel; `429 email_verification_rate_limited` with `Retry-After` past one ask a minute or five a day per person, or thirty an hour across the organisation (BACKLOG 1679); `502 email_verification_send_failed` with the email server’s answer, redacted; `503 email_verification_unavailable` on a process with no integration stack. Any signed-in person. An admitted ask leaves one `human_actions` row.',
+          'Personal email is sent only to a verified address (TD-039 decision 4). This sends Better Auth’s verification link to **the signed-in person’s own address** over the organisation’s email channel; opening it (`GET /api/auth/verify-email`) verifies the address. The link is valid one hour and is never in this answer. `409 email_already_verified`; `409 email_channel_not_configured` when no administrator has set up the email channel; `429 email_verification_rate_limited` with `Retry-After` past one ask a minute or five a day per person, or thirty an hour across the organisation (BACKLOG 1679); `502 email_verification_send_failed` when the channel could not send — a sentence only, never the email server’s answer, which is recorded on the channel’s health and in the audit for an administrator; `503 email_verification_unavailable` on a process with no integration stack. Any signed-in person. An admitted ask leaves one `human_actions` row.',
         tags: ['identity'],
         response: {
           200: emailVerificationRequestedSchema,
@@ -216,21 +216,22 @@ export const registerMeEmailRoutes = async (
             'the email channel was removed just now, so the platform cannot send you a link; ask an administrator to set up Email under Settings → Notification channels',
           );
         }
-        const failure = findInChain(
-          error,
-          (e): e is IntegrationError => e instanceof IntegrationError,
-        );
-        if (failure !== null) {
-          // Already redacted with the channel's own credentials (`sendThroughNotificationChannel`).
+        // A provider's refusal or outage, or a stored channel that cannot be built: the caller is
+        // any member, so they get what, why and what next — never the mail server's own words
+        // (its host, an address, a login), which stay in the channel's health and the audit row an
+        // administrator reads (`createPlatformEmail` records them).
+        if (
+          findInChain(error, (e): e is IntegrationError => e instanceof IntegrationError) !==
+            null ||
+          findInChain(error, (e): e is HttpError => e instanceof HttpError) !== null
+        ) {
           throw new HttpError(
             502,
             'email_verification_send_failed',
-            `the email server did not take the message (${failure.code}: ${failure.message}); try again later, or ask an administrator to check the email channel with Send test`,
+            'the organisation’s email channel could not send your link; its administrator can see why under Settings → Notification channels. Try again later',
           );
         }
-        // A stored channel that cannot be built (`buildNotificationChannel`'s typed 409) keeps its
-        // own answer, wherever Better Auth put it in the chain.
-        throw findInChain(error, (e): e is HttpError => e instanceof HttpError) ?? error;
+        throw error;
       }
       return { email: state.email, expires_in_seconds: EMAIL_VERIFICATION_EXPIRES_IN_SECONDS };
     },

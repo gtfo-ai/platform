@@ -7,7 +7,7 @@
 import { noSecretsRedactor } from '@platform/application';
 import { describe, expect, it } from 'vitest';
 import { smtpConfigSchema } from './config.js';
-import { createSmtpChannel, smtpFailure } from './provider.js';
+import { createSmtpChannel, SMTP_ANSWER_MAX_CHARS, smtpFailure } from './provider.js';
 import { authLoginLines, authPlainArgument, smtpCredentialRedactor } from './redaction.js';
 
 const USERNAME = 'agentic-mailer@example.test';
@@ -69,6 +69,25 @@ describe('a failure leaves the adapter redacted, whatever the caller passed', ()
     expect(failure.message).toContain('[REDACTED:integration:smtp:auth_plain]');
     // The library's error — its `response` and `command` — is not kept.
     expect(failure.cause).toBeUndefined();
+  });
+
+  it('redacts before it cuts: a password planted across the answer’s bound leaves no fragment', () => {
+    const redactor = smtpCredentialRedactor(USERNAME, PASSWORD);
+    for (const offset of [-20, -10, -1, 0, 1]) {
+      // `smtp: …` prefixes and the phrase move the cut; plant the password around character 300.
+      const padding = 'x'.repeat(Math.max(0, SMTP_ANSWER_MAX_CHARS + offset - PASSWORD.length / 2));
+      const failure = smtpFailure(
+        Object.assign(new Error(`${padding}${PASSWORD} trailing words`), {
+          code: 'EAUTH',
+          command: `AUTH PLAIN ${authPlainArgument(USERNAME, PASSWORD)}`,
+        }),
+        'send_notification',
+        redactor,
+      );
+      expect(failure.message, String(offset)).not.toContain(PASSWORD.slice(0, 12));
+      expect(failure.message, String(offset)).not.toContain(PASSWORD.slice(-12));
+      expect(failure.message).not.toContain(authPlainArgument(USERNAME, PASSWORD).slice(0, 12));
+    }
   });
 
   it('classifies a refused recipient, a refused message, a refused STARTTLS and an outage', () => {

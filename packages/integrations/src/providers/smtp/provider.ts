@@ -105,7 +105,8 @@ export const smtpFailure = (
     redactor.redactText(stringOf(failure.message) ?? String(error)).value,
     SMTP_ANSWER_MAX_CHARS,
   );
-  const where = `${code}${command === null ? '' : ` at ${headerValue(command, 40)}`}`;
+  // The command too goes through the redactor: an AUTH command line can carry its argument.
+  const where = `${code}${command === null ? '' : ` at ${headerValue(redactor.redactText(command).value, 40)}`}`;
   const make = (errorCode: IntegrationError['code'], phrase: string): IntegrationError =>
     new IntegrationError(errorCode, SMTP_PROVIDER_ID, `${phrase} (${where}): ${answer}`, {
       action,

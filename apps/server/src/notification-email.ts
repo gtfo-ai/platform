@@ -18,6 +18,7 @@
 import {
   bindingSecretRedactor,
   composeSecretRedactors,
+  IntegrationError,
   type NotificationChannelPort,
   type SecretRedactor,
   sendThroughNotificationChannel,
@@ -30,6 +31,7 @@ import {
   type NotificationChannelRow,
   openChannelSecrets,
 } from './queries/notification-channel-queries.js';
+import { writeIntegrationHealth } from './queries/onboarding-queries.js';
 import type { NotificationChannelTesting } from './routes/notification-channels.js';
 
 /** The provider id of the email channel (TD-039 decision 1: `name` = provider id). */
@@ -175,15 +177,28 @@ export const createPlatformEmail = (options: {
         row,
       });
       const words = verificationEmailText({ url, instance });
-      await sendThroughNotificationChannel({
-        executor: options.testing.executor,
-        channel: built.channel,
-        redactor: built.redactor,
-        message: { recipient: email, subject: words.subject, text: words.text },
-        // The purpose, never the message: its link is a bearer token no redactor knows.
-        payload: { provider: row.provider, purpose: 'email_verification' },
-        mode: 'normal',
-      });
+      try {
+        await sendThroughNotificationChannel({
+          executor: options.testing.executor,
+          channel: built.channel,
+          redactor: built.redactor,
+          message: { recipient: email, subject: words.subject, text: words.text },
+          // The purpose, never the message: its link is a bearer token no redactor knows.
+          payload: { provider: row.provider, purpose: 'email_verification' },
+          mode: 'normal',
+        });
+      } catch (error) {
+        if (error instanceof IntegrationError) {
+          // The administrator's record of why (already redacted with the channel's credentials):
+          // the member who asked is answered with a sentence only (`routes/me-email.ts`).
+          await writeIntegrationHealth(options.database, row.id, {
+            ok: false,
+            checkedAt: new Date().toISOString(),
+            detail: built.redactor.redactText(`${error.code}: ${error.message}`).value,
+          });
+        }
+        throw error;
+      }
     },
   };
 };

@@ -510,7 +510,7 @@ export const CODE_SENTENCE: Readonly<Record<string, CodeSentence>> = {
   email_verification_rate_limited:
     'A link was sent to you recently. Check your inbox and spam folder, or ask again a little later.',
   email_verification_send_failed:
-    'The email server did not take the message, so no link was sent. Try again later, or ask an administrator to check the email channel with Send test.',
+    'The organisation’s email channel could not send your link, so none was sent. Its administrator can see why under Settings → Notification channels; try again later.',
   email_verification_unavailable: NEEDS_WORKERS('send email'),
   provider_not_shipped:
     'This integration’s provider is not part of this version, so it cannot be changed here. Create one with a provider this version offers.',

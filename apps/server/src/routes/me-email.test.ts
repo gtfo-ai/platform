@@ -162,7 +162,7 @@ describe('POST /api/me/email-verification', () => {
     },
   );
 
-  it('answers 502 with the email server’s (already redacted) words when the send fails', async () => {
+  it('answers 502 with a sentence and none of the email server’s words when the send fails', async () => {
     const failure = new IntegrationError(
       'unauthorised',
       'smtp',
@@ -174,8 +174,11 @@ describe('POST /api/me/email-verification', () => {
       expect(`${response.statusCode} ${codeOf(response)}`).toBe(
         '502 email_verification_send_failed',
       );
-      expect(response.body).toContain('[REDACTED:integration:smtp:password]');
-      expect(response.body).toContain('Send test');
+      // A member is told what and what next, never the mail server's words (host, login, answer).
+      expect(response.body).not.toContain('535');
+      expect(response.body).not.toContain('REDACTED');
+      expect(response.body).not.toContain('SMTP server');
+      expect(response.body).toContain('Settings → Notification channels');
       await app?.close();
       app = undefined;
     }
