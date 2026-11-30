@@ -49,6 +49,12 @@ export interface IntegrationPortByType {
   readonly communication: CommunicationPort;
   readonly logs: ObservabilityLogsPort;
   readonly errors: ObservabilityErrorsPort;
+  /**
+   * A personal notification channel (TD-039 decision 1). `never` until S-31.1 gives it its port
+   * (`NotificationChannelPort`): this build registers no provider of the type, and a registration
+   * of it could build nothing.
+   */
+  readonly notification: never;
 }
 
 /** What a provider is handed when a binding is instantiated. */

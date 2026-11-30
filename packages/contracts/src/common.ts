@@ -514,13 +514,22 @@ export const agentRoleSchema = z.enum([
   'historian',
 ]);
 
-/** Integration types, one contract suite each (technical/06, technical/10). */
+/**
+ * Integration types, one contract suite each (technical/06, technical/10).
+ *
+ * `notification` (TD-039 decision 1) is a **personal** notification channel — `smtp`, `telegram`,
+ * `slack-dm` — configured once per organisation under `/api/org/notification-channels`, never bound
+ * to a project and never listed by `GET /api/integrations`. Published here one release ahead of its
+ * label (S-31.0; TD-032 decision 1): migration 0125 (S-31.1) appends it to `integration_type`, and
+ * until then it is declared in `CONTRACTS_AHEAD_OF_STORAGE`.
+ */
 export const integrationTypeSchema = z.enum([
   'task_management',
   'git',
   'communication',
   'logs',
   'errors',
+  'notification',
 ]);
 
 /** `APP_PROVIDER_MODE` (BD-004). */

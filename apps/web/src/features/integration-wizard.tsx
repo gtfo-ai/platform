@@ -334,7 +334,9 @@ export const IntegrationWizardScreen = ({
   }
 
   const create = (): void => {
-    if (provider === undefined) {
+    // `GET /api/integrations/providers` lists no notification provider (TD-039 decision 1): a
+    // channel is configured under Settings → Notification channels, never through this wizard.
+    if (provider === undefined || provider.type === 'notification') {
       return;
     }
     commands.createIntegration.mutate(

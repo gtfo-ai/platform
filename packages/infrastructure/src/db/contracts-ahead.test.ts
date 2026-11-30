@@ -1,4 +1,4 @@
-import { runTerminalReasonSchema } from '@platform/contracts';
+import { integrationTypeSchema, runTerminalReasonSchema } from '@platform/contracts';
 import { is } from 'drizzle-orm';
 import { PgEnumColumn } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
@@ -27,6 +27,7 @@ const pgEnumValues = (typeName: string): readonly string[] | undefined => {
 /** The enums with a declared entry, and the contract each is published by. */
 const PUBLISHED: Readonly<Record<string, readonly string[]>> = {
   run_terminal_reason: runTerminalReasonSchema.options,
+  integration_type: integrationTypeSchema.options,
 };
 
 describe('CONTRACTS_AHEAD_OF_STORAGE', () => {
@@ -37,12 +38,17 @@ describe('CONTRACTS_AHEAD_OF_STORAGE', () => {
         entries.length,
         `${name}: an empty entry is a stale declaration — delete it`,
       ).toBeGreaterThan(0);
-      for (const entry of entries) expect(entry.emptiedBy).toMatch(/^WP-\d+$/);
+      for (const entry of entries) expect(entry.emptiedBy).toMatch(/^(?:WP-\d+|S-\d+\.\d+)$/);
     }
   });
 
-  it('declares nothing since WP-285 stored rate_limited (TD-031 decision 11, migration 0100)', () => {
-    expect(CONTRACTS_AHEAD_OF_STORAGE).toEqual({});
+  it('declares only notification, which S-31.1 stores (TD-039 decision 1, S-31.0)', () => {
+    expect(CONTRACTS_AHEAD_OF_STORAGE).toEqual({
+      integration_type: [{ value: 'notification', emptiedBy: 'S-31.1' }],
+    });
+    expect(integrationTypeSchema.options.at(-1)).toBe('notification');
+    expect(pgEnumValues('integration_type')).not.toContain('notification');
+    // WP-285's row stays stored and undeclared.
     expect(runTerminalReasonSchema.options.at(-1)).toBe('rate_limited');
     expect(pgEnumValues('run_terminal_reason')?.at(-1)).toBe('rate_limited');
   });

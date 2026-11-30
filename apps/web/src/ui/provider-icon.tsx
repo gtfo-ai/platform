@@ -18,6 +18,7 @@
  * `docs/user-guide.md` carry.
  */
 import type { IntegrationType } from '@platform/contracts';
+import { BellIcon } from '@primer/octicons-react/BellIcon';
 import { BugIcon } from '@primer/octicons-react/BugIcon';
 import { CommentDiscussionIcon } from '@primer/octicons-react/CommentDiscussionIcon';
 import { GitMergeIcon } from '@primer/octicons-react/GitMergeIcon';
@@ -35,6 +36,7 @@ export const PROVIDER_ROLE_GLYPH: Readonly<Record<IntegrationType, Icon>> = {
   communication: CommentDiscussionIcon,
   errors: BugIcon,
   logs: LogIcon,
+  notification: BellIcon,
 };
 
 /** The non-affiliation line the integrations screen and the user guide carry (research/21 § 8). */

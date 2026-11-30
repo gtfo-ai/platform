@@ -35,6 +35,8 @@ export const BINDING_REMOVAL_CONSEQUENCE: Readonly<Record<IntegrationType, strin
   communication: 'questions, approvals and the daily digest are no longer posted there',
   logs: 'agents can no longer search its logs',
   errors: 'agents can no longer read its error reports',
+  // Never bound (TD-039 decision 1): the binding writer refuses the type, so no screen says this.
+  notification: 'nobody is told personally through it',
 };
 
 export interface BindingSelection {

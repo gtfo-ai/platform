@@ -15,6 +15,7 @@ export const INTEGRATION_TYPE_LABEL: Readonly<Record<IntegrationType, string>> =
   communication: 'Chat',
   logs: 'Logs',
   errors: 'Error tracker',
+  notification: 'Personal notifications',
 };
 
 /** One line per kind: what connecting it does — the add-integration wizard's provider cards. */
@@ -24,6 +25,8 @@ export const INTEGRATION_TYPE_PURPOSE: Readonly<Record<IntegrationType, string>>
   communication: 'Where questions, approvals and the daily digest are posted.',
   logs: 'Log search the agents may read while they investigate a bug.',
   errors: 'Error reports the agents may read while they investigate a bug.',
+  notification:
+    'How a person is told about their own task: set up under Settings → Notification channels.',
 };
 
 export type IntegrationHealth = IntegrationSummary['health']['status'];

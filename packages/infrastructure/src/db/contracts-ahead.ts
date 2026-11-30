@@ -26,15 +26,16 @@
 export interface ValueAheadOfStorage {
   /** The enum label the contract publishes and storage does not have yet. */
   readonly value: string;
-  /** The work package that adds the label (its migration) and empties this entry. */
+  /** The work package or slice that adds the label (its migration) and empties this entry. */
   readonly emptiedBy: string;
 }
 
 /** PostgreSQL enum type name → the values declared ahead of it, in contract order. */
 export const CONTRACTS_AHEAD_OF_STORAGE: Readonly<Record<string, readonly ValueAheadOfStorage[]>> =
   {
-    // Empty since WP-285: migration 0100 appended `rate_limited` to `run_terminal_reason`, the one
-    // value WP-273 declared ahead (TD-031 decision 11).
+    // Empty from WP-285 (migration 0100 appended `rate_limited`, TD-031 decision 11) until S-31.0:
+    // a personal notification channel's type (TD-039 decision 1), stored by S-31.1's migration 0125.
+    integration_type: [{ value: 'notification', emptiedBy: 'S-31.1' }],
   };
 
 /** A declaration this module cannot honour: the value is missing, or not a tail. */

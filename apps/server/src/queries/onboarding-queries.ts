@@ -1201,6 +1201,16 @@ export const createIntegration = async (
     readonly audit?: HumanActionInput;
   },
 ): Promise<CreateIntegrationResult> => {
+  // S-31.0 (TD-032 decision 1): `notification` is published one release before migration 0125 stores
+  // it, so this build refuses it by name rather than failing at the column (S-31.1 serves it).
+  const type = input.integration.type;
+  if (type === 'notification') {
+    throw new HttpError(
+      400,
+      'invalid_request',
+      'this build cannot store a notification channel yet: personal notification channels arrive with the next release, under /api/org/notification-channels',
+    );
+  }
   assertNoCredentialInConfig(input.integration.config, input.provider);
   // The body over the provider's defaults: a field the body leaves out is judged by the value the
   // provider will use for it (WP-73b, backlog 245).
@@ -1235,7 +1245,7 @@ export const createIntegration = async (
     .where(
       and(
         eq(integrations.orgId, input.orgId),
-        eq(integrations.type, input.integration.type),
+        eq(integrations.type, type),
         eq(integrations.name, input.integration.name),
       ),
     )
@@ -1308,7 +1318,7 @@ export const createIntegration = async (
       .insert(integrations)
       .values({
         orgId: input.orgId,
-        type: input.integration.type,
+        type,
         provider: input.integration.provider,
         name: input.integration.name,
         config: input.integration.config,
