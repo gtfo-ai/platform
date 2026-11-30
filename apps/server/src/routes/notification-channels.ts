@@ -28,10 +28,13 @@
  *
  * ## One channel per provider, and what that costs
  *
- * `name` is the provider id (TD-039 decision 1), so a second create of a provider is
- * `409 notification_channel_exists` — and a retired channel keeps the name for the audit, so a
- * provider whose channel was deleted is `409 notification_channel_retired` until somebody decides
- * how a channel comes back (BACKLOG 1680).
+ * `name` is the provider id (TD-039 decision 1), so a second **live** create of a provider is
+ * `409 notification_channel_exists`. A retired channel stays for the audit but **frees the name**
+ * (BACKLOG 1680, closed here): `DELETE` renames it `<provider>:retired:<id>` in the retire's own
+ * transaction, so an administrator who removed a channel can configure that kind again — a new row,
+ * with new credentials. The existing `unique (org_id, type, name)` constraint therefore still holds
+ * one live channel per provider; a partial index over live rows would need that constraint dropped,
+ * which no `additive` migration may do (TD-032).
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -193,9 +196,11 @@ export const registerNotificationChannelRoutes = async (
     return row;
   };
 
-  /** A channel's row for its provider, or `undefined` (one per provider, TD-039 decision 1). */
+  /** The provider's **live** channel, or `undefined` (one per provider, TD-039 decision 1). */
   const channelOfProvider = async (provider: string) =>
-    (await listNotificationChannelRows(options.database)).find((row) => row.provider === provider);
+    (await listNotificationChannelRows(options.database)).find(
+      (row) => row.provider === provider && row.retiredAt === null,
+    );
 
   typed.get(
     '/api/org/notification-channels',
@@ -213,7 +218,10 @@ export const registerNotificationChannelRoutes = async (
       const rows = await listNotificationChannelRows(options.database);
       const items: NotificationChannelProvider[] = [];
       for (const provider of providers) {
-        const row = rows.find((candidate) => candidate.provider === provider.id);
+        // The live channel only: a retired one is the audit's, and its kind may be set up again.
+        const row = rows.find(
+          (candidate) => candidate.provider === provider.id && candidate.retiredAt === null,
+        );
         const listed = toIntegrationProvider(provider);
         items.push({
           id: provider.id,
@@ -262,7 +270,7 @@ export const registerNotificationChannelRoutes = async (
       schema: {
         summary: 'Create a notification channel, pasting its credential once',
         description:
-          '`secrets` maps each credential field the provider declares to its **value** — the one place a credential crosses this API (BD-002’s 2026-11-30 amendment). It is sealed with `APP_SECRET_KEY` in this request and is never readable again: every read answers `{set, updated_at}`. A value is 1–4096 characters; a longer one is 400 naming the field, never the value. Every host the configuration names must be on `APP_INTEGRATION_HOSTS` (`403 integration_host_not_permitted`). One channel per provider: a second is `409 notification_channel_exists`, and a provider whose channel was retired is `409 notification_channel_retired`. `Idempotency-Key` is required; the same key with the same body is a replay (`performed: false`), with a different body — a different credential included, compared through a keyed digest — `409 idempotency_key_reused`. Admin only; one `human_actions` row naming the credential **fields**.',
+          '`secrets` maps each credential field the provider declares to its **value** — the one place a credential crosses this API (BD-002’s 2026-11-30 amendment). It is sealed with `APP_SECRET_KEY` in this request and is never readable again: every read answers `{set, updated_at}`. A value is 1–4096 characters; a longer one is 400 naming the field, never the value. Every host the configuration names must be on `APP_INTEGRATION_HOSTS` (`403 integration_host_not_permitted`). One live channel per provider: a second is `409 notification_channel_exists`; a retired one does not count, so a removed kind can be set up again. `Idempotency-Key` is required; the same key with the same body is a replay (`performed: false`), with a different body — a different credential included, compared through a keyed digest — `409 idempotency_key_reused`. Admin only; one `human_actions` row naming the credential **fields**.',
         tags: ['org'],
         body: createNotificationChannelRequestSchema,
         response: {
@@ -293,22 +301,25 @@ export const registerNotificationChannelRoutes = async (
         digest,
       });
       const provider = providerOf(request.body.provider);
-      const existing = await channelOfProvider(provider.id);
-      if (previous !== null && existing !== undefined) {
-        return { channel: await channelOf(existing), performed: false };
+      if (previous !== null) {
+        // A replay answers the channel the first attempt made (its audit row names it), even when
+        // that channel was retired since — never a second create under the same key.
+        const made = previous.params.integration_id;
+        const row =
+          typeof made === 'string'
+            ? await findNotificationChannelRow(options.database, made)
+            : undefined;
+        if (row !== undefined) {
+          return { channel: await channelOf(row), performed: false };
+        }
       }
+      const existing = await channelOfProvider(provider.id);
       if (existing !== undefined) {
-        throw existing.retiredAt === null
-          ? new HttpError(
-              409,
-              'notification_channel_exists',
-              `a ${provider.displayName} channel already exists (${existing.id}); change it with PATCH /api/org/notification-channels/${existing.id}`,
-            )
-          : new HttpError(
-              409,
-              'notification_channel_retired',
-              `the ${provider.displayName} channel (${existing.id}) was retired at ${existing.retiredAt.toISOString()}; a retired channel keeps its provider's name for the audit, so this build cannot create a second one`,
-            );
+        throw new HttpError(
+          409,
+          'notification_channel_exists',
+          `a ${provider.displayName} channel already exists (${existing.id}); change it with PATCH /api/org/notification-channels/${existing.id}`,
+        );
       }
       const fields = Object.keys(request.body.secrets).sort();
       assertDeclaredSecretFields(provider, fields);
@@ -464,7 +475,7 @@ export const registerNotificationChannelRoutes = async (
       schema: {
         summary: 'Retire a notification channel: destroy its credentials, keep the row',
         description:
-          'Deletes the channel’s sealed credentials and marks it retired; the row stays, because `integration_actions` names it for every call it made (BD-003). A repeat answers `performed: false`. Admin only; one `human_actions` row.',
+          'Deletes the channel’s sealed credentials and marks it retired; the row stays, because `integration_actions` names it for every call it made (BD-003), and is renamed `<provider>:retired:<id>` so the kind can be set up again with `POST`. A repeat answers `performed: false`. Admin only; one `human_actions` row.',
         tags: ['org'],
         params: channelParamsSchema,
         response: { 200: retireNotificationChannelResponseSchema, 404: apiErrorSchema },
@@ -473,9 +484,11 @@ export const registerNotificationChannelRoutes = async (
     async (request) => {
       const userId = actorOf(request);
       const channelId = request.params.channel_id;
-      await findChannel(channelId);
+      const row = await findChannel(channelId);
       const result = await retireIntegration(options.database, {
         integrationId: channelId,
+        // BACKLOG 1680: the retired row frees its provider's name, so the kind can come back.
+        freedName: `${row.provider}:retired:${channelId}`,
         audit: {
           userId,
           action: 'notification_channel.retire',

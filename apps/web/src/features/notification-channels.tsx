@@ -65,7 +65,7 @@ export const NOTIFICATION_CHANNEL_WORDS = {
   remove: 'Remove',
   removeTitle: 'Remove this notification channel?',
   removeConsequence:
-    'Its credentials are destroyed and nobody is told through it any more. It stays in the audit log. This version cannot add the same kind of channel back afterwards.',
+    'Its credentials are destroyed and nobody is told through it any more. It stays in the audit log, and you can set this kind of channel up again afterwards.',
   removeFailed: 'The channel was not removed.',
   removedHint: (at: string): string =>
     `Removed ${formatDateTime(at)}: its credentials are destroyed and nobody is told through it.`,

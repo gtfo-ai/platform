@@ -499,8 +499,6 @@ export const CODE_SENTENCE: Readonly<Record<string, CodeSentence>> = {
     'Notification channels are set up under Settings → Notification channels, not here. Open that page to add one.',
   notification_channel_exists:
     'This kind of notification channel is already set up. Change the existing one instead of adding another.',
-  notification_channel_retired:
-    'This kind of notification channel was removed, and this version cannot add it back yet. Ask the platform’s maintainers.',
   notification_secret_missing:
     'A credential this channel needs was left empty. Paste it, then save again.',
   notification_test_unavailable: NEEDS_WORKERS('test a notification channel'),

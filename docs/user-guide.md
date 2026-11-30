@@ -2189,7 +2189,7 @@ administrator; anybody else who opens one of their addresses lands where *Settin
   instance's allowed hosts, or the save is refused saying so (the operator guide, *Integrations*).
   **Send test** asks the provider whether the credential works and shows its answer, with any
   credential in it blanked out. **Remove** asks first, destroys the credential and keeps the record
-  for the audit log; this version cannot add the same kind of channel back afterwards.
+  for the audit log; you can then set the same kind of channel up again, with a new credential.
 - **Date & time** — the organisation's **Clock**: *24-hour* (*15:05*), which is what every screen
   shows until somebody changes it, or *12-hour (AM/PM)* (*3:05 PM*). It changes how every date and
   time in the platform reads, for everybody, in each reader's own time zone; an administrator's.

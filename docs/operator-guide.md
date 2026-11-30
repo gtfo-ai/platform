@@ -838,7 +838,7 @@ envelope, and is never readable again: the screen and `GET /api/org/notification
 `APP_INTEGRATION_SECRET_ENV` does not apply. **`APP_INTEGRATION_HOSTS` does, without exemption**:
 declare the SMTP server's host, and `api.telegram.org` or `slack.com` for those channels, or the save
 is refused `403 integration_host_not_permitted`. One channel per kind; removing one destroys its
-credential and keeps its row for the audit (this version cannot add the same kind back afterwards).
+credential and keeps its row for the audit; the same kind can then be set up again, as a new channel.
 No channel kind ships in this version yet — they arrive with S-31.2–S-31.4.
 
 **Upgrading an instance that already has integrations**: add this variable before you restart, or

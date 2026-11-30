@@ -877,7 +877,17 @@ export type RetireIntegrationResult =
  */
 export const retireIntegration = async (
   database: Database,
-  input: { readonly integrationId: string; readonly audit: HumanActionInput },
+  input: {
+    readonly integrationId: string;
+    readonly audit: HumanActionInput;
+    /**
+     * The name the retired row takes, freeing its own for a new row of the same `(org_id, type)` —
+     * a notification channel's (S-31.1, closing BACKLOG 1680): its name is its provider id, and a
+     * retired row that kept it would forbid the kind for good. Absent: the name stays taken, which
+     * is every other integration's rule (WP-114).
+     */
+    readonly freedName?: string;
+  },
 ): Promise<RetireIntegrationResult> =>
   database.transaction(async (tx) => {
     const rows = await tx
@@ -951,6 +961,12 @@ export const retireIntegration = async (
       .update(integrations)
       .set({ retiredAt: sql`now()`, secretIds: [], health: {}, updatedAt: sql`now()` })
       .where(eq(integrations.id, input.integrationId));
+    if (input.freedName !== undefined) {
+      await tx
+        .update(integrations)
+        .set({ name: input.freedName })
+        .where(eq(integrations.id, input.integrationId));
+    }
     await insertHumanAction(tx, {
       ...input.audit,
       params: { ...input.audit.params, destroyed_secrets: destroyed.length },

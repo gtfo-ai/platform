@@ -3,14 +3,14 @@
  * routes in a bare Fastify over the production queries, as `platform_app`, against the fake channel's
  * catalogue entry (no notification provider ships before S-31.2).
  *
- * - **One channel per provider**: a second create is `409 notification_channel_exists`; a provider
- *   whose channel was retired is `409 notification_channel_retired`.
+ * - **One live channel per provider**: a second create is `409 notification_channel_exists`; a
+ *   retired channel frees its provider's name, so the kind is created again (BACKLOG 1680).
  * - **The keyed idempotency digest**: the same key and body is a replay that seals nothing; the same
  *   key with a different credential is `409 idempotency_key_reused`; the stored digest is not
  *   `configHashOf` of the plain body.
  * - **Omit = keep**: a PATCH without a credential field keeps its `secrets` row; a PATCH with one
  *   replaces the row in the same transaction and the old row is gone; an empty value is 400.
- * - **DELETE retires**: the secrets are deleted and the row is kept.
+ * - **DELETE retires**: the secrets are deleted and the row is kept, renamed so the kind can return.
  * - **Every read answers `{set, updated_at}`** per credential field, never a value.
  */
 import { createRequire } from 'node:module';
@@ -232,7 +232,7 @@ describe('notification channels, stored', () => {
     expect(response.body).not.toContain(SECOND);
   });
 
-  it('retires on DELETE: the secrets are deleted, the row is kept, and the provider stays taken', async () => {
+  it('retires on DELETE: the secrets are deleted, the row is kept, and the kind can be set up again', async () => {
     const before = await secretIdsOf(channelId);
     const retired = await app.inject({
       method: 'DELETE',
@@ -250,8 +250,37 @@ describe('notification channels, stored', () => {
     );
     expect(rows[0]?.count).toBe(1);
 
+    // The retired row keeps its id for the audit and frees its provider's name.
+    const retiredRow = await pool.query<{ name: string; retired: boolean }>(
+      'select name, retired_at is not null as retired from integrations where id = $1',
+      [channelId],
+    );
+    expect(retiredRow.rows[0]).toEqual({
+      name: `fake-notification:retired:${channelId}`,
+      retired: true,
+    });
+    // GET shows no live channel for the provider…
+    const listed = await app.inject({ method: 'GET', url: '/api/org/notification-channels' });
+    expect(
+      (listed.json() as { items: { channel: unknown }[] }).items.map((item) => item.channel),
+    ).toEqual([null]);
+
+    // …and the kind is set up again: a new row, new credentials, the retired one untouched.
     const again = await create('s311-after-retire', FIRST);
-    expect(again.statusCode, again.body).toBe(409);
-    expect(codeOf(again)).toBe('notification_channel_retired');
+    expect(again.statusCode, again.body).toBe(201);
+    const fresh = (again.json() as ChannelAnswer).channel;
+    expect(fresh.id).not.toBe(channelId);
+    expect(fresh.secrets.password?.set).toBe(true);
+    const { rows: kinds } = await pool.query<{ live: number; retired: number }>(
+      `select count(*) filter (where retired_at is null)::int as live,
+              count(*) filter (where retired_at is not null)::int as retired
+         from integrations where type = 'notification'`,
+    );
+    expect(kinds[0]).toEqual({ live: 1, retired: 1 });
+
+    // A third, while the new one is live: still one live channel per provider.
+    const third = await create('s311-third', SECOND);
+    expect(third.statusCode, third.body).toBe(409);
+    expect(codeOf(third)).toBe('notification_channel_exists');
   });
 });
