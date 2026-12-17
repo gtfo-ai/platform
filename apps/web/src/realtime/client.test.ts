@@ -74,6 +74,8 @@ interface HarnessOptions {
   readonly withSubscriptions?: boolean;
   /** Answers each POST after it is recorded; the default resolves. A rejection is the 404 path. */
   readonly answerSubscription?: (body: unknown) => Promise<void>;
+  /** The session read the client asks after a stream that never opened. */
+  readonly hasSession?: () => Promise<boolean>;
 }
 
 const harness = (options: HarnessOptions = {}): Harness => {
@@ -137,6 +139,7 @@ const harness = (options: HarnessOptions = {}): Harness => {
           },
         }
       : {}),
+    ...(options.hasSession === undefined ? {} : { hasSession: options.hasSession }),
     onFrame: (frame) => {
       frames.push(frame);
     },
@@ -373,6 +376,123 @@ describe('the realtime client', () => {
 
       expect(streams).toHaveLength(1);
       expect(client.status()).toBe('closed');
+    });
+  });
+
+  /**
+   * `EventSource` gives a `401` and a dropped socket the same `error`, so the client asks whether
+   * the session is still there. Without that, a tab left open past its session asked for a stream
+   * every backoff ceiling for as long as it stayed open.
+   */
+  describe('a stream refused because the session ended', () => {
+    it('stops reconnecting once the session read says nobody is signed in', async () => {
+      let asked = 0;
+      const h = harness({
+        hasSession: async () => {
+          asked += 1;
+          return false;
+        },
+      });
+      h.client.setTopics([RUN_TOPIC]);
+
+      h.streams[0]?.fail();
+      await settle();
+
+      expect(asked).toBe(1);
+      expect(h.client.status()).toBe('signed_out');
+      expect(h.timers.size).toBe(0);
+      h.runTimers();
+      expect(h.streams).toHaveLength(1);
+    });
+
+    it('closes a stream the timer opened while the session read was pending', async () => {
+      let answer: (signedIn: boolean) => void = () => {};
+      const h = harness({
+        hasSession: () =>
+          new Promise<boolean>((resolve) => {
+            answer = resolve;
+          }),
+      });
+      h.client.setTopics([RUN_TOPIC]);
+      h.streams[0]?.fail();
+      h.runTimers();
+      expect(h.streams).toHaveLength(2);
+
+      answer(false);
+      await settle();
+
+      expect(h.streams[1]?.closed).toBe(true);
+      expect(h.client.status()).toBe('signed_out');
+      expect(h.timers.size).toBe(0);
+    });
+
+    it.each([
+      ['says somebody is signed in', (): Promise<boolean> => Promise.resolve(true)],
+      ['fails', (): Promise<boolean> => Promise.reject(new Error('the server is restarting'))],
+    ] as const)('keeps reconnecting when the session read %s', async (_label, hasSession) => {
+      const h = harness({ hasSession });
+      h.client.setTopics([RUN_TOPIC]);
+
+      h.streams[0]?.fail();
+      await settle();
+
+      expect(h.client.status()).toBe('reconnecting');
+      h.runTimers();
+      expect(h.streams).toHaveLength(2);
+    });
+
+    it('does not ask about a stream that had opened: that is a dropped connection', async () => {
+      let asked = 0;
+      const h = harness({
+        hasSession: async () => {
+          asked += 1;
+          return false;
+        },
+      });
+      h.client.setTopics([RUN_TOPIC]);
+      h.streams[0]?.opened();
+
+      h.streams[0]?.fail();
+      await settle();
+
+      expect(asked).toBe(0);
+      expect(h.client.status()).toBe('reconnecting');
+    });
+
+    it('leaves a stream alone that opened while the session read was pending', async () => {
+      let answer: (signedIn: boolean) => void = () => {};
+      const h = harness({
+        hasSession: () =>
+          new Promise<boolean>((resolve) => {
+            answer = resolve;
+          }),
+      });
+      h.client.setTopics([RUN_TOPIC]);
+      h.streams[0]?.fail();
+      h.runTimers();
+      h.streams[1]?.opened();
+
+      answer(false);
+      await settle();
+
+      expect(h.streams[1]?.closed).toBe(false);
+      expect(h.client.status()).toBe('open');
+    });
+
+    it('opens again on the next topic change, which is what a sign-in causes', async () => {
+      const h = harness({ hasSession: async () => false });
+      h.client.setTopics([RUN_TOPIC]);
+      h.streams[0]?.fail();
+      await settle();
+      expect(h.client.status()).toBe('signed_out');
+
+      h.client.setTopics([]);
+      h.client.setTopics([ORG_TOPIC]);
+
+      expect(h.streams).toHaveLength(2);
+      expect(topicsOf(h.streams[1])).toBe(ORG_TOPIC);
+      h.streams[1]?.opened();
+      expect(h.client.status()).toBe('open');
     });
   });
 

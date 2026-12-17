@@ -135,6 +135,8 @@ export const connectionLabel = (
       return { text: 'Reconnecting', tone: 'warning' };
     case 'server_shutdown':
       return { text: 'Server restarting', tone: 'warning' };
+    case 'signed_out':
+      return { text: 'Signed out', tone: 'danger' };
     case 'closed':
       return { text: 'Disconnected', tone: 'danger' };
     default:
