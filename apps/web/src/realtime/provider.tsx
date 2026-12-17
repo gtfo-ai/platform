@@ -63,6 +63,10 @@ export interface RealtimeProviderProps {
    * a server restart is when an upgraded build first becomes reachable.
    */
   readonly onReconnected?: () => void;
+  /** Passed to the client: whether the browser still has a session (`client.ts`'s module note). */
+  readonly hasSession?: () => Promise<boolean>;
+  /** Called when the client stopped because the session is gone. The app goes to sign-in here. */
+  readonly onSignedOut?: () => void;
 }
 
 export const RealtimeProvider = ({
@@ -72,6 +76,8 @@ export const RealtimeProvider = ({
   updateSubscriptions,
   enabled = true,
   onReconnected,
+  hasSession,
+  onSignedOut,
 }: RealtimeProviderProps): ReactElement => {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<RealtimeStatus>('idle');
@@ -79,6 +85,8 @@ export const RealtimeProvider = ({
   // A ref, so a caller's new function identity never rebuilds the client (and reconnects).
   const reconnected = useRef(onReconnected);
   reconnected.current = onReconnected;
+  const signedOut = useRef(onSignedOut);
+  signedOut.current = onSignedOut;
 
   const client = useMemo(() => {
     let previous: RealtimeStatus = 'idle';
@@ -91,17 +99,21 @@ export const RealtimeProvider = ({
     return createRealtimeClient({
       openStream: openStream ?? browserEventStream,
       ...(updateSubscriptions === undefined ? {} : { updateSubscriptions }),
+      ...(hasSession === undefined ? {} : { hasSession }),
       onFrame: bridge.onFrame,
       onReset: bridge.onReset,
       onStatus: (next) => {
         if (next === 'open' && previous === 'reconnecting') {
           reconnected.current?.();
         }
+        if (next === 'signed_out') {
+          signedOut.current?.();
+        }
         previous = next;
         setStatus(next);
       },
     });
-  }, [queryClient, transcripts, openStream, updateSubscriptions]);
+  }, [queryClient, transcripts, openStream, updateSubscriptions, hasSession]);
 
   useEffect(
     () => () => {

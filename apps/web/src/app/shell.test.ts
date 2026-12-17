@@ -13,6 +13,7 @@ describe('connectionLabel', () => {
     ['connecting', 'Connecting', 'neutral'],
     ['reconnecting', 'Reconnecting', 'warning'],
     ['server_shutdown', 'Server restarting', 'warning'],
+    ['signed_out', 'Signed out', 'danger'],
     ['closed', 'Disconnected', 'danger'],
     ['idle', 'Idle', 'neutral'],
   ])('reports %s as %j', (status, text, tone) => {

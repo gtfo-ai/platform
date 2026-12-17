@@ -12,7 +12,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import type { ReactElement } from 'react';
 import * as z from 'zod';
 import { createEndpoints } from '../api/endpoints.js';
-import { type ApiClientOptions, createApiClient } from '../api/http.js';
+import { type ApiClientOptions, ApiError, createApiClient } from '../api/http.js';
 import { createAuthApi } from '../auth/session.js';
 import type { EventStreamFactory } from '../realtime/client.js';
 import { RealtimeProvider } from '../realtime/provider.js';
@@ -103,6 +103,24 @@ export const createApp = (options: CreateAppOptions = {}): App => {
     await client.command('/events/subscriptions', { schema: subscriptionAck, body });
   };
 
+  // Better Auth answers `null` for no session; a `401` says the same. Anything else is unknown.
+  const hasSession = (): Promise<boolean> =>
+    auth.getSession().then(
+      (session) => session !== null,
+      (error: unknown) => {
+        if (error instanceof ApiError && error.status === 401) {
+          return false;
+        }
+        throw error;
+      },
+    );
+  // The whole cache, as the shell's sign-out clears it: the next person to sign in here may be a
+  // different account. It holds the session the route guard reads, so the guard then redirects.
+  const onSignedOut = (): void => {
+    queryClient.clear();
+    void router.invalidate();
+  };
+
   // Outside every provider on purpose: this is the backstop for a throw the router cannot see —
   // in a provider, in a provider's effect, or in the router's own render. The route-level
   // boundary is `defaultErrorComponent` in `routes/tree.tsx`; see `ui/error-boundary.tsx` for
@@ -124,6 +142,8 @@ export const createApp = (options: CreateAppOptions = {}): App => {
               {...(options.openStream === undefined ? {} : { openStream: options.openStream })}
               updateSubscriptions={updateSubscriptions}
               onReconnected={onReconnected}
+              hasSession={hasSession}
+              onSignedOut={onSignedOut}
             >
               <RouterProvider router={router} />
             </RealtimeProvider>

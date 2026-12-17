@@ -14,6 +14,7 @@
  * | `: ping` every 20 s | ignored by construction: a comment is not a message |
  * | `POST /events/subscriptions` addresses a stream by `connection_id` | `setTopics`, and only once the stream is open — below |
  * | a topic removal is asynchronous, so its frames keep arriving | `#onMessage` ignores them, keeping the cursor map a subset of `topics` |
+ * | `401` for a caller with no session | `#checkSession` — asked after a stream that never opened; "no session" stops the reconnect |
  *
  * ### Why the reconnect is ours and not `EventSource`'s
  * `EventSource` reconnects by itself, to **the same URL**, carrying `Last-Event-ID` for the last
@@ -23,6 +24,15 @@
  * and opens a fresh one whose query string carries every cursor it holds. That is also why the
  * `retry:` field the server sends is not honoured: `EventSource` applies it to a reconnect this
  * client does not use, and the backoff below is the one that runs.
+ *
+ * ### Why a refused stream asks about the session
+ * `EventSource` reports a `401` and a dropped socket as the same `error`, with no status. A tab whose
+ * session ended would therefore reopen on the backoff for as long as it stayed open: two requests a
+ * minute that can only be refused. So a stream that fails **before its `open`** asks the injected
+ * `hasSession` once. `false` cancels the pending reconnect and reports `signed_out`; `true`, or a
+ * read that failed, changes nothing, because a server that is restarting refuses a stream the same
+ * way and must still be retried. The next `setTopics` or `connect` opens again, which is what a
+ * sign-in in the same tab does.
  *
  * ### Why a topic change waits for `open`
  * **Invariant: `carried` is the topic set the current stream carries, and a subscription POST is
@@ -77,6 +87,7 @@ export type RealtimeStatus =
   | 'open'
   | 'reconnecting'
   | 'server_shutdown'
+  | 'signed_out'
   | 'closed';
 
 export interface RealtimeClientOptions {
@@ -94,6 +105,11 @@ export interface RealtimeClientOptions {
    */
   readonly onReset: (topic: SseTopic | null) => void;
   readonly onStatus?: (status: RealtimeStatus) => void;
+  /**
+   * Whether this browser still has a session. Asked when a stream fails before its `open`; see the
+   * module note. A rejection means "could not tell" and leaves the reconnect running.
+   */
+  readonly hasSession?: () => Promise<boolean>;
   /** Injected: a wall clock in a test is a hardware assertion (standing rule 2). */
   readonly setTimer?: (callback: () => void, delayMs: number) => number;
   readonly clearTimer?: (handle: number) => void;
@@ -177,6 +193,7 @@ export const createRealtimeClient = (
   let ignored = 0;
   let reconnects = 0;
   let disposed = false;
+  let checkingSession = false;
 
   const setStatus = (next: RealtimeStatus): void => {
     if (status !== next) {
@@ -231,6 +248,29 @@ export const createRealtimeClient = (
       reconnects += 1;
       open();
     }, backoffMs(attempt));
+  };
+
+  const checkSession = (): void => {
+    const hasSession = options.hasSession;
+    if (hasSession === undefined || checkingSession) {
+      return;
+    }
+    checkingSession = true;
+    void hasSession().then(
+      (signedIn) => {
+        checkingSession = false;
+        // A stream that opened while the read was pending was authorised by the server itself.
+        if (signedIn || disposed || streamOpen) {
+          return;
+        }
+        cancelRetry();
+        detach();
+        setStatus('signed_out');
+      },
+      () => {
+        checkingSession = false;
+      },
+    );
   };
 
   const onControl = (frame: Extract<SseFrame, { frame: 'control' }>): void => {
@@ -349,9 +389,13 @@ export const createRealtimeClient = (
       if (disposed || source !== stream) {
         return;
       }
+      const refused = !streamOpen;
       setStatus('reconnecting');
       detach();
       scheduleReconnect();
+      if (refused) {
+        checkSession();
+      }
     });
   };
 
